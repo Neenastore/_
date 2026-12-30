@@ -1489,7 +1489,7 @@ document.addEventListener('keydown', e => {
     if (adminMenuOpen) { adminMenuOpen = false; if (location.hash.toLowerCase() === '#admin') renderAdmin(); }
     if (sellerMenuOpen) { sellerMenuOpen = false; if (location.hash.toLowerCase() === '#seller') renderSeller(); }
     if (oStatusOpen) { oStatusOpen = false; updateStatusFilterUI(); }
-    if (sOStatusOpen) { sOStatusOpen = false; renderSeller(); }
+    if (sOStatusOpen) { sOStatusOpen = false; updateSellerStatusFilterUI(); }
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !$('#storefront-view').hidden) {
     e.preventDefault(); $('#shop').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#search-input').focus(), 180);
@@ -1515,7 +1515,7 @@ document.addEventListener('mousedown', e => {
   }
   if (sOStatusOpen && !e.target.closest('#so-status-wrap')) {
     sOStatusOpen = false;
-    const menu = $('#so-status-menu'); if (menu) menu.remove();
+    updateSellerStatusFilterUI();
   }
   if (dlgOrderStatusOpen && !e.target.closest('#dlg-status-wrap')) {
     dlgOrderStatusOpen = false;
@@ -2600,7 +2600,7 @@ $('#admin-view').addEventListener('click', async e => {
     const next = !s.active;
     await F.updateDoc(F.doc(db, 'sellers', s.id), { active: next, updatedAt: new Date().toISOString() });
     if (s.authUid) await F.setDoc(F.doc(db, 'sellerAccounts', s.authUid), { sellerId: s.id, active: next });
-    await F.setDoc(F.doc(db, 'sellerLookups', s.usernameKey), { authEmail: s.authEmail, active: next });
+    await F.setDoc(F.doc(db, 'sellerLookups', s.usernameKey), { authEmail: s.authEmail, active: next, username: s.username });
     s.active = next; adminFlash = next ? `Seller "${s.username}" reactivated.` : `Seller "${s.username}" suspended.`; renderAdmin(); return;
   }
   const sdlBtn = e.target.closest('[data-adm-seller-del]');
@@ -2927,8 +2927,29 @@ document.addEventListener('submit', async e => {
     loginBusy = true;
     const btn = e.target.querySelector('button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Please wait…'; }
-    try { await U.signInWithEmailAndPassword(auth, loginEmail, loginPassword); }
-    catch (err) {
+    try {
+      const cred = await U.signInWithEmailAndPassword(auth, loginEmail, loginPassword);
+      const docSnap = await F.getDoc(F.doc(db, 'admins', cred.user.uid));
+      if (!docSnap.exists()) {
+        await U.signOut(auth).catch(() => {});
+        isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false; authReady = true;
+        renderAdmin('This account is not an admin. Its user ID is ' + cred.user.uid);
+        return;
+      }
+      const ad = docSnap.data() || {};
+      const expectedEmail = typeof ad.email === 'string' && ad.email.trim() ? ad.email.trim() : (cred.user.email || '');
+      if (loginEmail !== expectedEmail) {
+        await U.signOut(auth).catch(() => {});
+        throw new Error('Incorrect username or password.');
+      }
+      isAdmin = true; adminUser = cred.user; verifiedUid = cred.user.uid; loginBusy = false; loginPassword = ''; authReady = true;
+      renderAdmin();
+      clearInterval(adminTimer);
+      adminTimer = setInterval(() => {
+        if (isAdmin && $('#admin-dlg-backdrop').hidden && ['Overview', 'Orders'].includes(adminTab)) loadAdminData();
+      }, 60000);
+      await loadAdminData();
+    } catch (err) {
       loginBusy = false;
       const code = err?.code || '';
       const msg = code === 'auth/network-request-failed'
@@ -3176,7 +3197,7 @@ document.addEventListener('submit', async e => {
           await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: s.id, active });
         }
         if (usernameKey !== s.usernameKey) await F.deleteDoc(F.doc(db, 'sellerLookups', s.usernameKey)).catch(() => {});
-        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active });
+        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active, username });
         const upd = { username, usernameKey, authUid, authEmail, phone, commissionRate: rate, deliveryFee, active, updatedAt: now };
         await F.updateDoc(F.doc(db, 'sellers', s.id), upd);
         const delChanged = (s.deliveryFee ?? null) !== (deliveryFee ?? null);
@@ -3208,7 +3229,7 @@ document.addEventListener('submit', async e => {
         const data = { username, usernameKey, authUid, authEmail, phone, commissionRate: rate, deliveryFee, active: true, createdAt: now, updatedAt: now };
         await F.setDoc(F.doc(db, 'sellers', authUid), data);
         await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: authUid, active: true });
-        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active: true });
+        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active: true, username });
         await U.signOut(provAuth).catch(() => {});
         adminSellers.push({ ...data, id: authUid });
         adminSellers.sort((a, b) => a.username.localeCompare(b.username));
@@ -3407,11 +3428,18 @@ document.addEventListener('submit', async e => {
       if (lk && lk.exists()) {
         const ld = lk.data();
         if (ld.active === false) throw new Error('This seller account has been suspended by the admin.');
+        if (typeof ld.username === 'string' && ld.username.trim() && ld.username.trim() !== sLoginUser) {
+          throw new Error('Incorrect username or password.');
+        }
         if (ld.authEmail) authEmail = ld.authEmail;
       }
       const cred = await U.signInWithEmailAndPassword(auth, authEmail, sLoginPass);
       const resolved = await resolveActiveSeller(cred.user.uid);
       if (!resolved) { await U.signOut(auth).catch(() => {}); throw new Error('This account is not an active seller account.'); }
+      if (String(resolved.username || '').trim() !== sLoginUser) {
+        await U.signOut(auth).catch(() => {});
+        throw new Error('Incorrect username or password.');
+      }
       activeSeller = resolved; verifiedSellerId = resolved.id; sLoginPass = ''; sLoginBusy = false;
       startSellerListeners(resolved.id);
       renderSeller(); await loadSellerData(resolved);
@@ -3452,6 +3480,30 @@ document.addEventListener('submit', async e => {
     renderSeller(); renderStorefront();
   }
 });
+
+function sellerStatusFilterHtml() {
+  const lbl = sOStatus ? `<span class="status-dot" style="background:${statusColor(sOStatus)};margin-right:0"></span><span>${esc(sOStatus)}</span>` : `<span>All statuses</span>`;
+  const arrow = `<span style="font-size:11px;color:var(--muted);transform:${sOStatusOpen ? 'rotate(180deg)' : 'none'};transition:transform .15s">▾</span>`;
+  const menu = sOStatusOpen ? `<div class="status-pop-menu" id="so-status-menu" role="listbox" aria-label="Order statuses">
+    <button type="button" class="status-pop-opt ${sOStatus === '' ? 'active' : ''}" role="option" aria-selected="${sOStatus === ''}" data-so-status-opt="">
+      <span class="dot" style="background:#cbd5e1"></span><span class="txt">All statuses</span><span class="cnt">${sellerOrders.length}</span><span class="chk">${sOStatus === '' ? '✓' : ''}</span>
+    </button>
+    <div class="status-pop-sep"></div>
+    ${STATUSES.map(st => {
+      const cnt = sellerOrders.filter(o => (o.status || 'Pending') === st).length;
+      const act = sOStatus === st;
+      return `<button type="button" class="status-pop-opt ${act ? 'active' : ''}" role="option" aria-selected="${act}" data-so-status-opt="${esc(st)}">
+        <span class="dot" style="background:${statusColor(st)}"></span><span class="txt">${esc(st)}</span><span class="cnt">${cnt}</span><span class="chk">${act ? '✓' : ''}</span>
+      </button>`;
+    }).join('')}
+  </div>` : '';
+  return `<button type="button" class="status-pop-btn" id="so-status-btn" aria-haspopup="listbox" aria-expanded="${sOStatusOpen}" aria-label="Filter by status"><span class="status-pop-lbl">${lbl}</span>${arrow}</button>${menu}`;
+}
+
+function updateSellerStatusFilterUI() {
+  const wrap = $('#so-status-wrap');
+  if (wrap) wrap.innerHTML = sellerStatusFilterHtml();
+}
 
 function renderSeller(loginErr = '') {
   const root = $('#seller-view');
@@ -3522,7 +3574,7 @@ function renderSeller(loginErr = '') {
   } else if (sellerTab === 'Orders') {
     body = `<div class="admin-bar">
       <input class="input" id="so-search" type="search" placeholder="Search order ID, customer name, phone or town" value="${esc(sOSearch)}">
-      <select class="input" id="so-status" style="width:auto"><option value="">All statuses</option>${STATUSES.map(st => `<option value="${esc(st)}" ${sOStatus === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}</select>
+      <div class="status-pop-wrap" id="so-status-wrap">${sellerStatusFilterHtml()}</div>
       <button type="button" class="btn btn-outline btn-sm" data-sel-csv>Export CSV</button>
     </div>
     ${fOrders.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Qty</th><th class="num">Gross</th><th class="num">Admin (${rate}%)</th><th class="num">Your net</th><th>Share</th><th>Status</th><th class="num">Action</th></tr></thead><tbody>
@@ -3641,9 +3693,12 @@ $('#seller-view').addEventListener('click', async e => {
   if (pvBtn) { const p = sellerProducts.find(x => x.id === pvBtn.dataset.viewProdImg); if (p) openImgPreviewDlg(p, 'seller'); return; }
   if (e.target.closest('[data-sel-menu-open]')) { sellerMenuOpen = true; renderSeller(); return; }
   if (e.target.closest('[data-sel-menu-close]')) { sellerMenuOpen = false; renderSeller(); return; }
+  if (e.target.closest('#so-status-btn')) { sOStatusOpen = !sOStatusOpen; updateSellerStatusFilterUI(); return; }
+  const sStOpt = e.target.closest('[data-so-status-opt]');
+  if (sStOpt) { sOStatus = sStOpt.dataset.soStatusOpt; sOStatusOpen = false; renderSeller(); return; }
   const t = e.target.closest('[data-sel-tab]');
   if (t) {
-    sellerTab = t.dataset.selTab; sellerFlash = ''; sellerMenuOpen = false;
+    sellerTab = t.dataset.selTab; sellerFlash = ''; sellerMenuOpen = false; sOStatusOpen = false;
     if (sellerTab === 'Messages') {
       const unread = sellerMessages.filter(m => !m.readBySeller);
       if (unread.length) { sellerMessages.forEach(m => m.readBySeller = true); void markMsgsRead(unread, 'seller'); }
@@ -3651,7 +3706,7 @@ $('#seller-view').addEventListener('click', async e => {
     renderSeller(); return;
   }
   if (e.target.closest('[data-sel-refresh]') && activeSeller) { await loadSellerData(activeSeller); return; }
-  if (e.target.closest('[data-sel-signout]')) { stopSellerListeners(); sellerMenuOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
+  if (e.target.closest('[data-sel-signout]')) { stopSellerListeners(); sellerMenuOpen = false; sOStatusOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-sel-order]'); if (oBtn) { const o = sellerOrders.find(x => x.id === oBtn.dataset.selOrder); if (o) openSellerOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-sel-prod]'); if (pBtn && activeSeller) { openProductDlg(pBtn.dataset.selProd ? sellerProducts.find(x => x.id === pBtn.dataset.selProd) : null, activeSeller); return; }
   const uBtn = e.target.closest('[data-sel-url]'); if (uBtn) { const p = sellerProducts.find(x => x.id === uBtn.dataset.selUrl); if (p) openSellerProdUrlDlg(p, 'seller'); return; }
@@ -3679,9 +3734,6 @@ $('#seller-view').addEventListener('input', e => {
   if (name === 'body' && e.target.closest('#seller-reply-form')) { sellerReplyBody = value; return; }
   if (id === 'so-search') { sOSearch = value; renderSeller(); }
   if (id === 'sp-search') { sPSearch = value; renderSeller(); }
-});
-$('#seller-view').addEventListener('change', e => {
-  if (e.target.id === 'so-status') { sOStatus = e.target.value; renderSeller(); }
 });
 
 function syncRoute() {
@@ -3711,6 +3763,7 @@ window.addEventListener('popstate', () => { syncStoreUrlState(); syncRoute(); re
 U.onAuthStateChanged(auth, async u => {
   const route = location.hash.toLowerCase();
   if (!u) {
+    if (loginBusy || sLoginBusy) return;
     stopSellerListeners();
     isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false;
     activeSeller = null; verifiedSellerId = null; sLoginBusy = false;
@@ -3721,6 +3774,7 @@ U.onAuthStateChanged(auth, async u => {
   }
 
   if (route === '#seller') {
+    if (sLoginBusy) return;
     if (verifiedSellerId && activeSeller && activeSeller.authUid === u.uid) { authReady = true; return; }
     try {
       const resolved = await resolveActiveSeller(u.uid);
@@ -3735,6 +3789,7 @@ U.onAuthStateChanged(auth, async u => {
     return;
   }
 
+  if (loginBusy) return;
   const alreadyVerified = verifiedUid === u.uid && isAdmin;
   if (alreadyVerified) {
     adminUser = u; authReady = true; loginBusy = false;
