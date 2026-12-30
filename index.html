@@ -13362,8 +13362,10 @@ function normalizePaystackVerifyUrl(raw) {
 function buildPaystackCommissionUrl(params) {
 	const cleanSlug = normalizePaystackSlug(params.slug);
 	if (!cleanSlug) throw new Error("Paystack payment page slug is missing or invalid.");
-	const pesewas = Math.max(100, Math.round(Number(params.amountGhs || 0) * 100));
-	return `https://paystack.shop/pay/${encodeURIComponent(cleanSlug)}?email=${encodeURIComponent(params.email)}&name=${encodeURIComponent(params.name)}&amount=${pesewas}&callback_url=${encodeURIComponent(params.callbackUrl)}`;
+	const amountVal = Math.max(1, Math.round(Number(params.amountGhs || 0)));
+	const cleanPhone = String(params.phone || "").trim();
+	const phoneParam = cleanPhone ? `&phone=${encodeURIComponent(cleanPhone)}` : "";
+	return `https://paystack.shop/pay/${encodeURIComponent(cleanSlug)}?email=${encodeURIComponent(params.email)}&name=${encodeURIComponent(params.name)}` + phoneParam + `&amount=${amountVal}&callback_url=${encodeURIComponent(params.callbackUrl)}`;
 }
 function getCopyrightYear(settings) {
 	return String(settings?.copyrightYear ?? "").trim() || "2027";
@@ -64707,26 +64709,14 @@ function AdminDashboard({ onBackToStore, onCatalogUpdated }) {
 								children: tab
 							})
 						]
-					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
 						className: "flex items-center gap-2 shrink-0",
-						children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-							type: "button",
-							onClick: () => void loadAll({
-								forceServer: true,
-								notify: true
-							}),
-							disabled: loadingData,
-							className: "inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer whitespace-nowrap",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: `h-3.5 w-3.5 ${loadingData ? "animate-spin" : ""}` }), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
-								className: "hidden sm:inline",
-								children: loadingData ? "Refreshing…" : "Refresh"
-							})]
-						}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+						children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 							type: "button",
 							onClick: onBackToStore,
 							className: "inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap",
 							children: [/* @__PURE__ */ import_jsx_runtime.jsx(ExternalLink, { className: "h-3.5 w-3.5 hidden sm:inline" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "Shop" })]
-						})]
+						})
 					})]
 				}), /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
 					className: "flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6",
@@ -71091,21 +71081,9 @@ function SellerDashboard({ onBackToStore, onCatalogUpdated }) {
 								})
 							})
 						]
-					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
 						className: "flex items-center gap-2 shrink-0",
-						children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-							type: "button",
-							onClick: () => void loadAll(seller, {
-								forceServer: true,
-								notify: true
-							}),
-							disabled: loadingData,
-							className: "inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-60",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: `h-3.5 w-3.5 ${loadingData ? "animate-spin" : ""}` }), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
-								className: "hidden sm:inline",
-								children: loadingData ? "Refreshing…" : "Refresh"
-							})]
-						}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+						children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 							type: "button",
 							onClick: onBackToStore,
 							className: "inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer",
@@ -71113,7 +71091,7 @@ function SellerDashboard({ onBackToStore, onCatalogUpdated }) {
 								className: "hidden sm:inline",
 								children: "View shop"
 							})]
-						})]
+						})
 					})]
 				})
 			}),
@@ -74295,6 +74273,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 					slug,
 					email: `${cleanPhone}@customer.neena.shop`,
 					name: (customer?.name || name).trim(),
+					phone: cleanPhone,
 					amountGhs: total,
 					callbackUrl
 				});
