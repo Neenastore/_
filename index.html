@@ -167,7 +167,8 @@
   .store-match-card:hover { border-color: #0d9488; box-shadow: 0 3px 10px rgba(13, 148, 136, 0.12); }
   .store-match-card strong { display: block; font-size: 14px; color: var(--ink); line-height: 1.25; }
   .store-match-card small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .store-match-cta { font-size: 11px; font-weight: 700; color: #0f766e; white-space: nowrap; }
+  .store-match-cta { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: #fff; background: #16a34a; border-radius: 4px; padding: 6px 10px; white-space: nowrap; flex-shrink: 0; transition: background 140ms ease; }
+  .store-match-card:hover .store-match-cta { background: #15803d; }
   .store-matches-empty { font-size: 13px; color: var(--ink-2); }
   .product-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; margin-top: 28px; }
   .card {
@@ -270,6 +271,11 @@
 
   .admin-login-wrap { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--surface); }
   .admin-login-card { width: 100%; max-width: 420px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 32px; }
+  .admin-login-card.signup-wide { max-width: 480px; }
+  .cat-check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-height: 190px; overflow-y: auto; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+  .cat-check-item { display: flex; align-items: center; gap: 7px; border: 1px solid var(--border); border-radius: 5px; background: #fff; padding: 6px 8px; font-size: 12px; color: var(--ink-2); cursor: pointer; margin: 0; font-weight: 400; }
+  .cat-check-item.checked { border-color: #14b8a6; background: #f0fdfa; color: #134e4a; font-weight: 600; }
+  .cat-check-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .admin-shell { min-height: 100dvh; display: flex; flex-direction: column; background: var(--surface); }
   .adm-drawer-wrap { position: fixed; inset: 0; z-index: 50; display: flex; }
   .adm-drawer-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.42); backdrop-filter: blur(1px); }
@@ -462,6 +468,8 @@
   .reviews-grid { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 20px; align-items: start; }
   @media (max-width: 820px) { .reviews-grid { grid-template-columns: 1fr; } }
   .review-card { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .review-reply-box { margin-top: 10px; border-left: 3px solid #14b8a6; background: #f0fdfa; border-radius: 0 6px 6px 0; padding: 10px 12px; }
+  .review-reply-form { margin-top: 10px; border: 1px solid #99f6e4; background: #f0fdfa; border-radius: 6px; padding: 12px; display: grid; gap: 8px; }
   .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; background: var(--surface-2); border-radius: 8px; margin-bottom: 18px; }
   .auth-tab { height: 34px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
   .auth-tab.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
@@ -545,7 +553,7 @@
           </div>
           <form class="store-finder-form" id="store-search-form">
             <div class="store-finder-input-wrap">
-              <input type="search" class="input" id="store-search-input" placeholder="Enter seller store name or paste store link…" aria-label="Search seller store">
+              <input type="text" inputmode="search" class="input" id="store-search-input" placeholder="Enter seller store name or paste store link…" aria-label="Search seller store">
               <button type="button" class="store-finder-clear" id="btn-clear-store-search" aria-label="Clear store search" hidden>×</button>
             </div>
             <button type="submit" class="btn btn-teal btn-sm" id="btn-find-store" style="height:40px;white-space:nowrap" disabled>Find store</button>
@@ -954,8 +962,8 @@ const SAMPLES = [
   ['Sandals (sample)', 'Shoes & bags', 95, 'Easy slip-on sandals with cushioned soles.']
 ].map(([name, category, price, description], i) => ({ id: 'sample-' + (i + 1), name, category, price, stock: 10, visible: true, description }));
 const STATUSES = ['Pending', 'Confirmed', 'Out for delivery', 'Delivered', 'Cancelled'];
-const TABS = ['Overview', 'Orders', 'Products', 'Sellers', 'Messages', 'Customers', 'Reports', 'Settings'];
-const SELLER_TABS = ['Overview', 'Orders', 'Products', 'Messages', 'Payouts', 'Settings'];
+const TABS = ['Overview', 'Orders', 'Products', 'Reviews', 'Sellers', 'Messages', 'Customers', 'Reports', 'Settings'];
+const SELLER_TABS = ['Overview', 'Orders', 'Products', 'Reviews', 'Messages', 'Payouts', 'Settings'];
 const SELLER_REPORT_REASONS = [
   'Fake or counterfeit product',
   'Misleading item description or price',
@@ -1058,8 +1066,9 @@ let urlSellerKey = '', urlProductKey = '', pageQty = 1, storeSearchQ = '';
 let reviewDraft = { rating: 5, authorName: '', comment: '', err: '', msg: '', busy: false };
 let reportDraft = { sellerId: '', sellerName: '', sellerUsername: '', productId: '', productName: '', source: 'seller-page', reason: SELLER_REPORT_REASONS[0], details: '', reporterName: '', reporterContact: '', err: '', ok: false, busy: false };
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
-let adminOrders = [], adminProducts = [], adminSellers = [], adminSellerReports = [], adminMessages = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
+let adminOrders = [], adminProducts = [], adminSellers = [], adminSellerReports = [], adminMessages = [], adminReviews = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
 let reportFilter = 'open';
+let admRevFilter = 'all', admRevSearch = '', admReplyRevId = '';
 let activeThreadSellerId = '', adminReplySubject = '', adminReplyBody = '';
 let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null, admProdFilter = 'all';
 let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false, dlgOrderStockDeducted = false;
@@ -1067,8 +1076,9 @@ let dlgCatPopOpen = false;
 let isAppOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
 let activeSeller = null, verifiedSellerId = null, sellerTab = 'Overview', sellerMenuOpen = false;
-let sellerProducts = [], sellerOrders = [], sellerSettlements = [], sellerMessages = [], sellerReplyBody = '', sellerFlash = '', sellerErrs = [];
-let sAuthMode = 'signin', sLoginUser = '', sLoginPass = '', sRegPhone = '', sRegStoreName = '', sLoginBusy = false, sOSearch = '', sOStatus = '', sOStatusOpen = false, sPSearch = '';
+let sellerProducts = [], sellerOrders = [], sellerSettlements = [], sellerMessages = [], sellerReviews = [], sellerReplyBody = '', sellerFlash = '', sellerErrs = [];
+let selRevFilter = 'all', selRevSearch = '', selReplyRevId = '', sfReplyRevId = '';
+let sAuthMode = 'signin', sLoginUser = '', sLoginPass = '', sRegPhone = '', sRegStoreName = '', sRegCategories = [], sSettingsCatsDraft = [], sSettingsCatsSellerId = '', sLogoDraft = '', sLogoUploading = false, sLogoSaving = false, sLoginBusy = false, sOSearch = '', sOStatus = '', sOStatusOpen = false, sPSearch = '';
 
 const reviewStatsFor = pid => {
   const list = reviews.filter(r => r.productId === pid);
@@ -1080,8 +1090,34 @@ const starsText = n => {
   const v = Math.max(0, Math.min(5, Math.round(Number(n || 0))));
   return '★'.repeat(v) + '☆'.repeat(5 - v);
 };
+async function saveProductReviewReply(reviewId, replyText, authorLabel, role) {
+  const ownerReply = String(replyText || '').trim().slice(0, 800);
+  if (!ownerReply) throw new Error('Please write a reply before saving.');
+  const ownerReplyBy = String(authorLabel || (role === 'admin' ? 'NEENA Shop' : 'Seller')).trim().slice(0, 80);
+  const ownerReplyRole = role === 'admin' ? 'admin' : 'seller';
+  const ownerReplyAt = new Date().toISOString();
+  await F.updateDoc(F.doc(db, 'productReviews', reviewId), {
+    ownerReply,
+    ownerReplyBy,
+    ownerReplyRole,
+    ownerReplyAt,
+  });
+  const patch = rv => rv.id === reviewId ? { ...rv, ownerReply, ownerReplyBy, ownerReplyRole, ownerReplyAt } : rv;
+  reviews = reviews.map(patch);
+  adminReviews = adminReviews.map(patch);
+  sellerReviews = sellerReviews.map(patch);
+  return { ownerReply, ownerReplyBy, ownerReplyRole, ownerReplyAt };
+}
 
 const prodApprovalStatus = p => (p && (p.approvalStatus === 'pending' || p.approvalStatus === 'approved' || p.approvalStatus === 'rejected')) ? p.approvalStatus : 'approved';
+const sellerLogoStatusOf = s => {
+  if (!s) return 'none';
+  if (s.logoStatus === 'pending' && validImg(s.logoPendingUrl)) return 'pending';
+  if (s.logoStatus === 'rejected') return 'rejected';
+  if (validImg(s.logoUrl)) return 'approved';
+  if (validImg(s.logoPendingUrl)) return 'pending';
+  return 'none';
+};
 const isProdLive = p => p && p.visible !== false && prodApprovalStatus(p) === 'approved';
 const isDeductStatus = s => s === 'Out for delivery' || s === 'Delivered';
 
@@ -1223,6 +1259,42 @@ function getMergedCategories(customCats, prods) {
   (customCats || []).forEach(raw => { const name = String(raw || '').trim(), s = slug(name); if (s && !seen.has(s)) { seen.add(s); out.push({ slug: s, name }); } });
   (prods || []).forEach(p => { const name = String(p.category || '').trim(), s = slug(name); if (s && !seen.has(s)) { seen.add(s); out.push({ slug: s, name }); } });
   return out;
+}
+function normalizeSellerCategoryList(rawList, customCats) {
+  if (!Array.isArray(rawList)) return [];
+  const merged = getMergedCategories(customCats);
+  const bySlug = new Map(merged.map(c => [c.slug, c.name]));
+  const seen = new Set(), out = [];
+  rawList.forEach(raw => {
+    const clean = String(raw || '').trim();
+    const s = slug(clean);
+    if (!s || seen.has(s)) return;
+    seen.add(s);
+    out.push(bySlug.get(s) || clean);
+  });
+  return out;
+}
+function catMultiSelectHtml(selectedList, opts = {}) {
+  const inputName = opts.name || 'regCategories';
+  const labelText = opts.label || 'Categories';
+  const helper = opts.helper || '';
+  const allCats = getMergedCategories(opts.customCats || adminSettings.customCategories || settings.customCategories);
+  const selSet = new Set((selectedList || []).map(x => slug(x)).filter(Boolean));
+  const allSelected = allCats.length > 0 && allCats.every(c => selSet.has(c.slug));
+  const selCount = allCats.filter(c => selSet.has(c.slug)).length;
+  return `<div class="field">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px">
+      <label style="margin:0">${esc(labelText)} <span style="font-weight:400;color:var(--muted)" data-cat-count="${esc(inputName)}">(${selCount} selected)</span></label>
+      <button type="button" data-cat-toggle-all="${esc(inputName)}" style="border:0;background:none;padding:0;font-size:11px;font-weight:700;color:#0f766e;cursor:pointer">${allSelected ? 'Clear all' : 'Select all'}</button>
+    </div>
+    <div class="cat-check-grid" data-cat-grid="${esc(inputName)}">
+      ${allCats.map(c => {
+        const on = selSet.has(c.slug);
+        return `<label class="cat-check-item ${on ? 'checked' : ''}"><input type="checkbox" name="${esc(inputName)}" value="${esc(c.name)}" ${on ? 'checked' : ''}><span>${esc(c.name)}</span></label>`;
+      }).join('')}
+    </div>
+    ${helper ? `<small style="color:var(--muted);font-size:11px;display:block;margin-top:4px">${esc(helper)}</small>` : ''}
+  </div>`;
 }
 
 const SPEC_PRESETS = {
@@ -1392,16 +1464,42 @@ function renderStorefront() {
               <button type="submit" class="btn btn-primary btn-block" ${reviewDraft.busy ? 'disabled' : ''}>${reviewDraft.busy ? 'Posting review…' : 'Submit review'}</button>
             </form>
             <div style="display:grid;gap:12px">
-              ${revStat.list.length ? revStat.list.map(rv => `<div class="review-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+              ${(() => {
+                const canOwnerReply = isAdmin || Boolean(activeSeller && p.sellerId && p.sellerId === activeSeller.id);
+                const ownerRole = isAdmin ? 'admin' : 'seller';
+                const ownerLabel = isAdmin ? 'NEENA Shop' : sellerDisplayNameOf(activeSeller || p);
+                return revStat.list.length ? revStat.list.map(rv => {
+                  const isEditing = canOwnerReply && sfReplyRevId === rv.id;
+                  return `<div class="review-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <strong style="font-size:14px">${esc(rv.authorName)}</strong>
                     <span class="star-glyph" style="font-size:13px">${starsText(rv.rating)}</span>
                   </div>
-                  <span style="font-size:11px;color:var(--muted)" class="tabular">${readableDate(rv.createdAt)}</span>
+                  <div style="display:flex;align-items:center;gap:10px">
+                    ${canOwnerReply && !isEditing ? `<button type="button" style="border:0;background:none;padding:0;font-size:12px;font-weight:600;color:#0f766e;cursor:pointer" data-sf-rev-edit="${esc(rv.id)}">${rv.ownerReply ? 'Edit reply' : 'Reply'}</button>` : ''}
+                    <span style="font-size:11px;color:var(--muted)" class="tabular">${readableDate(rv.createdAt)}</span>
+                  </div>
                 </div>
                 <p style="font-size:14px;color:var(--ink-2);line-height:1.5;white-space:pre-wrap">${esc(rv.comment)}</p>
-              </div>`).join('') : `<div class="empty-state" style="margin-top:0;padding:32px 16px"><p>No customer reviews yet for ${esc(p.name)}.</p></div>`}
+                ${rv.ownerReply && !isEditing ? `<div class="review-reply-box">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-bottom:4px">
+                    <strong style="color:#134e4a">Response from ${esc(rv.ownerReplyBy || (p.sellerId ? pSellerName : 'NEENA Shop'))}</strong>
+                    ${rv.ownerReplyAt ? `<span style="font-size:11px;color:#0f766e" class="tabular">${readableDate(rv.ownerReplyAt)}</span>` : ''}
+                  </div>
+                  <p style="font-size:13px;color:var(--ink-2);line-height:1.45;white-space:pre-wrap">${esc(rv.ownerReply)}</p>
+                </div>` : ''}
+                ${isEditing ? `<form class="review-reply-form" id="sf-rev-reply-form" data-id="${esc(rv.id)}" data-author="${esc(ownerLabel)}" data-role="${ownerRole}">
+                  <label style="font-size:12px;font-weight:600;color:#134e4a">Reply as ${esc(ownerLabel)}</label>
+                  <textarea class="textarea" name="reply" rows="2" required maxlength="800" placeholder="Write a helpful response to this customer…">${esc(rv.ownerReply || '')}</textarea>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button type="submit" class="btn btn-teal btn-sm">Post reply</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-sf-rev-cancel>Cancel</button>
+                  </div>
+                </form>` : ''}
+              </div>`;
+                }).join('') : `<div class="empty-state" style="margin-top:0;padding:32px 16px"><p>No customer reviews yet for ${esc(p.name)}.</p></div>`;
+              })()}
             </div>
           </div>
         </div>
@@ -1465,13 +1563,17 @@ function renderStorefront() {
     }
     const bannerSid = dirSeller?.sellerId || sellerSample?.sellerId || urlSellerKey;
     const bannerUsername = dirSeller?.username || sellerSample?.sellerUsername || '';
+    const bannerLogoUrl = validImg(dirSeller?.logoUrl) ? String(dirSeller.logoUrl).trim() : '';
     sellerBanner.innerHTML = `<div class="container">
       <button type="button" class="link-underline" data-store-home style="font-size:12px;color:var(--muted)">← All NEENA Shop products</button>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px;margin-top:12px">
-        <div>
-          <p class="hero-kicker" style="margin-bottom:4px">Seller storefront</p>
-          <h1 style="font-size:32px;line-height:1.12">${esc(hasCustomStoreName ? sellerDisplayName : `${sellerDisplayName}'s Store`)}</h1>
-          <p class="tabular" style="font-size:14px;color:var(--muted);margin-top:6px">${sellerProds.length} ${sellerProds.length === 1 ? 'product' : 'products'} available${sFee !== undefined && sFee !== null ? ` · Delivery: ${Number(sFee) === 0 ? 'Free' : money(sFee)}` : ''} · Pay cash on delivery</p>
+        <div style="display:flex;align-items:flex-start;gap:14px;min-width:0">
+          ${bannerLogoUrl ? `<div style="width:68px;height:68px;border-radius:8px;border:1px solid var(--border);background:#fff;padding:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0"><img src="${esc(bannerLogoUrl)}" alt="${esc(sellerDisplayName)} logo" style="width:100%;height:100%;object-fit:contain"></div>` : ''}
+          <div style="min-width:0">
+            <p class="hero-kicker" style="margin-bottom:4px">Seller storefront</p>
+            <h1 style="font-size:32px;line-height:1.12">${esc(hasCustomStoreName ? sellerDisplayName : `${sellerDisplayName}'s Store`)}</h1>
+            <p class="tabular" style="font-size:14px;color:var(--muted);margin-top:6px">${sellerProds.length} ${sellerProds.length === 1 ? 'product' : 'products'} available${sFee !== undefined && sFee !== null ? ` · Delivery: ${Number(sFee) === 0 ? 'Free' : money(sFee)}` : ''} · Pay cash on delivery</p>
+          </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(sStoreUrl)}" data-copy-lbl="Seller store link copied">Copy store link</button>
@@ -1532,15 +1634,18 @@ function renderStorefront() {
         if (!entry || entry.active === false) return;
         const displayName = String(entry.storeName || entry.displayName || entry.username || 'Seller').trim();
         const storeKey = (entry.storeSlug && entry.storeSlug.trim()) || slugProduct(entry.storeName || '') || (entry.usernameKey && entry.usernameKey.trim()) || slugUser(entry.username || '') || entry.sellerId;
-        storeMap.set(entry.sellerId, { sellerId: entry.sellerId, displayName, username: entry.username || '', storeKey, productCount: 0 });
+        storeMap.set(entry.sellerId, { sellerId: entry.sellerId, displayName, username: entry.username || '', storeKey, productCount: 0, logoUrl: validImg(entry.logoUrl) ? String(entry.logoUrl).trim() : '', sampleImage: '' });
       });
       allLive.forEach(p => {
         if (!p.sellerId) return;
         const displayName = sellerDisplayNameOf(p);
         const storeKey = slugProduct(p.sellerStoreName || '') || slugUser(p.sellerUsername || '') || p.sellerId;
         const existing = storeMap.get(p.sellerId);
-        if (existing) { existing.productCount += 1; }
-        else { storeMap.set(p.sellerId, { sellerId: p.sellerId, displayName, username: p.sellerUsername || '', storeKey, productCount: 1 }); }
+        if (existing) {
+          existing.productCount += 1;
+          if (!existing.sampleImage && validImg(p.image)) existing.sampleImage = p.image;
+        }
+        else { storeMap.set(p.sellerId, { sellerId: p.sellerId, displayName, username: p.sellerUsername || '', storeKey, productCount: 1, logoUrl: '', sampleImage: validImg(p.image) ? p.image : '' }); }
       });
       const matchedStores = [...storeMap.values()].filter(st => {
         if (pastedSellerKey) {
@@ -1554,10 +1659,19 @@ function renderStorefront() {
       matchBox.hidden = false;
       if (matchedStores.length) {
         matchBox.innerHTML = `<div class="store-matches">
-          <div class="store-matches-grid">${matchedStores.map(st => `<button type="button" class="store-match-card" data-visit-seller="${esc(st.storeKey)}">
-            <div><strong>${esc(st.displayName)}</strong><small>${st.productCount === 0 ? 'No products yet' : `${st.productCount} ${st.productCount === 1 ? 'product' : 'products'}`}${st.username && st.username !== st.displayName ? ` · @${esc(st.username)}` : ''}</small></div>
-            <span class="store-match-cta">Visit store →</span>
-          </button>`).join('')}</div>
+          <div class="store-matches-grid">${matchedStores.map(st => {
+            const thumbImg = st.logoUrl || st.sampleImage;
+            const thumb = thumbImg
+              ? `<img src="${esc(thumbImg)}" alt="${esc(st.displayName)}" style="width:100%;height:100%;object-fit:${st.logoUrl ? 'contain' : 'cover'};background:#fff">`
+              : `<span style="font-size:15px">🏪</span>`;
+            return `<button type="button" class="store-match-card" data-visit-seller="${esc(st.storeKey)}">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+                <div style="width:38px;height:38px;border-radius:6px;border:1px solid var(--border);background:var(--surface);overflow:hidden;display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:${st.logoUrl ? '2px' : '0'}">${thumb}</div>
+                <div style="min-width:0"><strong>${esc(st.displayName)}</strong><small>${st.productCount === 0 ? 'No products yet' : `${st.productCount} ${st.productCount === 1 ? 'product' : 'products'}`}</small></div>
+              </div>
+              <span class="store-match-cta">Visit store →</span>
+            </button>`;
+          }).join('')}</div>
         </div>`;
       } else {
         matchBox.innerHTML = `<div class="store-matches"><p class="store-matches-empty">No seller store found for “${esc(rawStoreQ)}”. Check the store name or paste the full seller store link.</p></div>`;
@@ -1932,6 +2046,10 @@ document.addEventListener('click', async e => {
     return;
   }
 
+  const sfRevEdit = e.target.closest('[data-sf-rev-edit]');
+  if (sfRevEdit) { sfReplyRevId = sfRevEdit.dataset.sfRevEdit || ''; renderStorefront(); return; }
+  if (e.target.closest('[data-sf-rev-cancel]')) { sfReplyRevId = ''; renderStorefront(); return; }
+
   const revStar = e.target.closest('[data-rev-star]');
   if (revStar) {
     reviewDraft.rating = Math.max(1, Math.min(5, Number(revStar.dataset.revStar || 5)));
@@ -2103,6 +2221,27 @@ document.addEventListener('submit', async e => {
     renderStorefront();
     return;
   }
+  if (e.target.id === 'sf-rev-reply-form') {
+    e.preventDefault();
+    const form = e.target;
+    const rid = form.dataset.id || '';
+    const authorLabel = form.dataset.author || 'NEENA Shop';
+    const role = form.dataset.role === 'admin' ? 'admin' : 'seller';
+    const fd = new FormData(form);
+    const replyText = String(fd.get('reply') || '').trim();
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      await saveProductReviewReply(rid, replyText, authorLabel, role);
+      sfReplyRevId = '';
+      toast('Reply posted.');
+      renderStorefront();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Post reply'; }
+      toast(err?.message || 'Could not post reply.');
+    }
+    return;
+  }
   if (e.target.id === 'report-seller-form') {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -2247,6 +2386,7 @@ async function loadAdminData(opts = {}) {
     listCol('stockLogs', forceServer).then(d => adminStockLogs = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
     listCol('settlements', forceServer).then(d => adminSettlements = d.sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt))).catch(() => {}),
     listCol('messages', forceServer).then(d => adminMessages = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
+    listCol('productReviews', forceServer).then(d => adminReviews = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
     listCol('sellerReports', forceServer).then(d => adminSellerReports = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {})
   ]);
   adminRefreshing = false;
@@ -2315,6 +2455,7 @@ async function syncSellerDirectoryEntry(s) {
   if (!s || !s.id) return;
   const cleanStoreName = String(s.storeName || '').trim().slice(0, 60);
   const storeSlug = cleanStoreName ? slugProduct(cleanStoreName) : '';
+  const cats = Array.isArray(s.categories) ? s.categories.map(x => String(x || '').trim()).filter(Boolean) : [];
   const entry = {
     sellerId: s.id,
     displayName: cleanStoreName || s.username || 'Seller',
@@ -2324,6 +2465,9 @@ async function syncSellerDirectoryEntry(s) {
     updatedAt: new Date().toISOString(),
   };
   if (cleanStoreName) { entry.storeName = cleanStoreName; entry.storeSlug = storeSlug; }
+  if (cats.length) entry.categories = cats;
+  // Only expose admin-verified logos to the public storefront directory
+  if (validImg(s.logoUrl)) entry.logoUrl = String(s.logoUrl).trim();
   await F.setDoc(F.doc(db, 'sellerDirectory', s.id), entry).catch(() => {});
   const idx = sellerDirectory.findIndex(x => x.sellerId === s.id);
   if (idx >= 0) sellerDirectory[idx] = entry;
@@ -2337,8 +2481,12 @@ async function backfillSellerDirectory(list) {
     const byId = new Map(existing.map(x => [x.sellerId || x.id, x]));
     for (const s of list) {
       const cleanStore = String(s.storeName || '').trim();
+      const sCats = Array.isArray(s.categories) ? s.categories.join('|') : '';
+      const nextLogo = validImg(s.logoUrl) ? String(s.logoUrl).trim() : '';
       const cur = byId.get(s.id);
-      if (!cur || cur.active !== Boolean(s.active) || cur.username !== s.username || String(cur.storeName || '') !== cleanStore) {
+      const curCats = Array.isArray(cur?.categories) ? cur.categories.join('|') : '';
+      const curLogo = String(cur?.logoUrl || '');
+      if (!cur || cur.active !== Boolean(s.active) || cur.username !== s.username || String(cur.storeName || '') !== cleanStore || curCats !== sCats || curLogo !== nextLogo) {
         await syncSellerDirectoryEntry(s);
       }
     }
@@ -2395,6 +2543,7 @@ async function loadSellerData(s, opts = {}) {
   const forceServer = Boolean(opts.forceServer), notify = Boolean(opts.notify);
   sellerErrs = [];
   if (forceServer) { sellerRefreshing = true; renderSeller(); }
+  let rawReviews = [];
   await Promise.all([
     getDocSmart(F.doc(db, 'sellers', s.id), forceServer).then(sn => {
       if (sn.exists()) {
@@ -2414,8 +2563,13 @@ async function loadSellerData(s, opts = {}) {
     getDocsSmart(F.query(F.collection(db, 'messages'), F.where('sellerId', '==', s.id)), forceServer).then(snap => {
       sellerMessages = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }).catch(() => {}),
+    listCol('productReviews', forceServer).then(d => { rawReviews = d; }).catch(() => {}),
     getDocSmart(F.doc(db, 'settings', 'shop'), forceServer).then(sn => { if (sn.data()) settings = { ...settings, ...sn.data() }; }).catch(() => {})
   ]);
+  const sProdIds = new Set(sellerProducts.map(p => p.id));
+  sellerReviews = rawReviews
+    .filter(r => r.sellerId === s.id || (r.productId && sProdIds.has(r.productId)))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   sellerRefreshing = false;
   if (forceServer) renderStorefront();
   if (notify) sellerFlash = sellerErrs.length ? 'Some data could not be refreshed.' : 'Data refreshed.';
@@ -2492,6 +2646,61 @@ function updateStatusFilterUI() {
   if (wrap) wrap.innerHTML = statusFilterHtml();
 }
 
+function adminReviewsListHtml() {
+  const q = admRevSearch.trim().toLowerCase();
+  const shown = adminReviews.filter(rev => {
+    if (admRevFilter === 'unreplied' && String(rev.ownerReply || '').trim()) return false;
+    if (admRevFilter === 'shop' && rev.sellerId) return false;
+    if (!q) return true;
+    const prod = adminProducts.find(p => p.id === rev.productId);
+    return [rev.authorName, rev.comment, prod?.name].join(' ').toLowerCase().includes(q);
+  });
+  if (!shown.length) return `<div class="empty-state" style="margin-top:0;padding:32px 16px"><p>No matching customer reviews found.</p></div>`;
+  return `<div style="display:grid;gap:12px">${shown.map(rev => {
+    const prod = adminProducts.find(p => p.id === rev.productId);
+    const ownerSeller = rev.sellerId ? adminSellers.find(s => s.id === rev.sellerId) : null;
+    const storeLabel = ownerSeller ? sellerDisplayNameOf(ownerSeller) : (prod?.sellerStoreName || prod?.sellerUsername || 'Main shop');
+    const isEditing = admReplyRevId === rev.id;
+    return `<div class="review-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          ${prod ? prodThumbHtml(prod, 40, true) : ''}
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:14px">${esc(prod?.name || 'Product review')}</strong>
+              <span class="badge badge-muted">${esc(storeLabel)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px">
+              <span style="font-size:12px;font-weight:600;color:var(--ink-2)">${esc(rev.authorName)}</span>
+              <span class="star-glyph" style="font-size:12px">${starsText(rev.rating)}</span>
+              <span style="font-size:11px;color:var(--muted)" class="tabular">${day(rev.createdAt)}</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${!isEditing ? `<button type="button" class="btn btn-teal btn-sm" data-adm-rev-edit="${esc(rev.id)}">${rev.ownerReply ? 'Edit reply' : 'Reply'}</button>` : ''}
+          <button type="button" class="btn btn-danger-outline btn-sm" data-adm-rev-del="${esc(rev.id)}">Delete</button>
+        </div>
+      </div>
+      <p style="font-size:13px;color:var(--ink-2);background:#f8fafc;border:1px solid #f1f5f9;border-radius:6px;padding:10px 12px;white-space:pre-wrap;line-height:1.5">${esc(rev.comment)}</p>
+      ${rev.ownerReply && !isEditing ? `<div class="review-reply-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-bottom:4px">
+          <strong style="color:#134e4a">Reply by ${esc(rev.ownerReplyBy || 'NEENA Shop')}</strong>
+          ${rev.ownerReplyAt ? `<span style="font-size:11px;color:#0f766e" class="tabular">${day(rev.ownerReplyAt)}</span>` : ''}
+        </div>
+        <p style="font-size:13px;color:var(--ink-2);line-height:1.45;white-space:pre-wrap">${esc(rev.ownerReply)}</p>
+      </div>` : ''}
+      ${isEditing ? `<form class="review-reply-form" id="adm-rev-reply-form" data-id="${esc(rev.id)}">
+        <textarea class="textarea" name="reply" rows="2" required maxlength="800" placeholder="Write a public reply from the shop…">${esc(rev.ownerReply || '')}</textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="submit" class="btn btn-primary btn-sm">Save reply</button>
+          <button type="button" class="btn btn-outline btn-sm" data-adm-rev-cancel>Cancel</button>
+        </div>
+      </form>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+
 function renderAdmin(loginErr = '') {
   const root = $('#admin-view');
   if (!authReady) {
@@ -2537,12 +2746,15 @@ function renderAdmin(loginErr = '') {
   }
   const unreadAdminMsgs = adminMessages.filter(m => !m.readByAdmin).length;
   const pendingProds = adminProducts.filter(p => prodApprovalStatus(p) === 'pending');
+  const pendingLogoSellers = adminSellers.filter(s => sellerLogoStatusOf(s) === 'pending' && validImg(s.logoPendingUrl));
   const openSellerReports = adminSellerReports.filter(r => (r.status || 'open') === 'open');
+  const unrepliedAdminReviews = adminReviews.filter(r => !String(r.ownerReply || '').trim()).length;
 
   let body = '';
   if (adminTab === 'Overview') {
     const recentSellerLogs = adminStockLogs.filter(l => l.actorRole === 'seller').slice(0, 5);
     body = `${pendingProds.length ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>${pendingProds.length} product${pendingProds.length === 1 ? '' : 's'} waiting for approval</strong><div style="font-size:12px;color:#b45309;margin-top:2px">Seller uploads stay hidden from customers until you approve them.</div></div><button type="button" class="btn btn-sm" style="background:#78350f;color:#fff" data-adm-go-pending>Review products</button></div>` : ''}
+    ${pendingLogoSellers.length ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>${pendingLogoSellers.length} seller store logo${pendingLogoSellers.length === 1 ? '' : 's'} waiting for verification</strong><div style="font-size:12px;color:#b45309;margin-top:2px">Submitted seller logos stay off the storefront until you approve them.</div></div><button type="button" class="btn btn-sm" style="background:#78350f;color:#fff" data-adm-go-logos>Review logos</button></div>` : ''}
     <div class="stat-grid-4">
       <div class="stat-card"><small>Orders today</small><strong class="tabular">${adminOrders.filter(o => day(o.createdAt) === today).length}</strong></div>
       <div class="stat-card"><small>Waiting to confirm</small><strong class="tabular">${pending.length}</strong></div>
@@ -2606,6 +2818,18 @@ function renderAdmin(loginErr = '') {
         </tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>${adminProducts.length ? `No ${esc(admProdFilter)} products right now.` : 'No products yet. Add your first product to begin.'}</p></div>`}`;
+  } else if (adminTab === 'Reviews') {
+    const shopOwnedCount = adminReviews.filter(r => !r.sellerId).length;
+    body = `<div class="admin-bar" style="justify-content:space-between;flex-wrap:wrap">
+      <div><h2 style="font-size:18px;margin-bottom:2px">Customer reviews (${adminReviews.length})</h2><p style="font-size:12px;color:var(--muted)">Reply to customer reviews on shop products or moderate feedback across the catalog.</p></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-sm ${admRevFilter === 'all' ? 'btn-primary' : 'btn-outline'}" data-adm-rev-filter="all">All (${adminReviews.length})</button>
+        <button type="button" class="btn btn-sm ${admRevFilter === 'unreplied' ? 'btn-primary' : 'btn-outline'}" data-adm-rev-filter="unreplied">Needs reply (${unrepliedAdminReviews})</button>
+        <button type="button" class="btn btn-sm ${admRevFilter === 'shop' ? 'btn-primary' : 'btn-outline'}" data-adm-rev-filter="shop">Main shop (${shopOwnedCount})</button>
+      </div>
+    </div>
+    <div style="margin-bottom:14px;max-width:340px"><input class="input" id="adm-rev-search" type="text" inputmode="search" placeholder="Search customer, review, or product…" value="${esc(admRevSearch)}"></div>
+    <div id="adm-rev-list">${adminReviewsListHtml()}</div>`;
   } else if (adminTab === 'Sellers') {
     body = `<div class="admin-bar" style="justify-content:space-between">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -2622,12 +2846,38 @@ function renderAdmin(loginErr = '') {
       <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:#92400e">${money(sStats.totalUnpaidShare)}</strong></div>
       <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(sStats.totalSettledShare)}</strong></div>
     </div>
+    ${pendingLogoSellers.length ? `<div class="panel" style="max-width:100%;margin-bottom:20px;background:#fffbeb;border-color:#fde68a;padding:16px">
+      <div style="margin-bottom:10px"><strong style="font-size:14px;color:#78350f">Pending store logo verification (${pendingLogoSellers.length})</strong><div style="font-size:12px;color:#92400e;margin-top:2px">Approve a submitted logo to publish it on the seller's store page, or reject with reason(s).</div></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px">
+        ${pendingLogoSellers.map(s => `<div style="display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #fde68a;border-radius:8px;padding:10px 12px">
+          <img src="${esc(s.logoPendingUrl)}" alt="${esc(sellerDisplayNameOf(s))} logo" style="width:56px;height:56px;border-radius:6px;border:1px solid var(--border);object-fit:contain;background:#fff;padding:3px;flex-shrink:0">
+          <div style="min-width:0;flex:1">
+            <strong style="font-size:13px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sellerDisplayNameOf(s))}</strong>
+            ${s.storeName && s.storeName !== s.username ? `<div style="font-size:11px;color:var(--muted)">@${esc(s.username)}</div>` : ''}
+            ${s.logoSubmittedAt ? `<div style="font-size:11px;color:var(--muted)" class="tabular">Submitted ${day(s.logoSubmittedAt)}</div>` : ''}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+              <button type="button" class="btn btn-sm" style="height:28px;padding:0 10px;font-size:11px;background:#047857;color:#fff" data-adm-logo-approve="${esc(s.id)}">Approve logo</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" style="height:28px;padding:0 10px;font-size:11px" data-adm-logo-reject="${esc(s.id)}">Reject</button>
+            </div>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>` : ''}
     ${adminSellers.length ? `<div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Seller</th><th>Status</th><th class="num">Rate</th><th class="num">Delivery</th><th class="num">Products</th><th class="num">Sales</th><th class="num">Share (unpaid)</th><th class="num">Share (paid)</th><th class="num">Actions</th></tr></thead><tbody>
       ${adminSellers.map(s => {
         const st = sStats.bySeller[s.id] || { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
         const delText = s.deliveryFee === undefined || s.deliveryFee === null ? '<span style="color:var(--muted)">Default</span>' : Number(s.deliveryFee) === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(s.deliveryFee);
+        const lSt = sellerLogoStatusOf(s);
+        const lPrev = validImg(s.logoPendingUrl) ? s.logoPendingUrl : (validImg(s.logoUrl) ? s.logoUrl : '');
+        const lNote = lSt === 'pending'
+          ? `<div style="font-size:11px;font-weight:600;color:#b45309;margin-top:3px">Logo pending approval</div>`
+          : (lSt === 'approved' && validImg(s.logoUrl))
+          ? `<div style="font-size:11px;font-weight:600;color:#047857;margin-top:3px">Logo live</div>`
+          : lSt === 'rejected'
+          ? `<div style="font-size:11px;font-weight:600;color:#be123c;margin-top:3px">Logo rejected${s.logoRejectionReason ? `: ${esc(s.logoRejectionReason)}` : ''}</div>`
+          : '';
         return `<tr>
-          <td><strong>${esc(sellerDisplayNameOf(s))}</strong>${s.storeName ? `<div style="font-size:11px;color:var(--muted)">@${esc(s.username)}</div>` : ''}${s.selfRegistered ? `<span class="badge badge-muted" style="margin-top:3px;font-size:10px">Self-signup</span>` : ''}<div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button><button type="button" style="border:0;background:none;padding:0;color:var(--ink-2);font-size:11px;font-weight:600;cursor:pointer" data-qr-title="${esc(sellerDisplayNameOf(s) + ' on NEENA Shop')}" data-qr-url="${esc(sellerPageUrl(s))}">QR &amp; Share</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></td>
+          <td><div style="display:flex;align-items:flex-start;gap:10px">${lPrev ? `<img src="${esc(lPrev)}" alt="${esc(sellerDisplayNameOf(s))} logo" style="width:38px;height:38px;border-radius:6px;border:1px solid var(--border);object-fit:contain;background:#fff;padding:2px;flex-shrink:0;margin-top:2px">` : ''}<div><strong>${esc(sellerDisplayNameOf(s))}</strong>${s.storeName ? `<div style="font-size:11px;color:var(--muted)">@${esc(s.username)}</div>` : ''}${s.selfRegistered ? `<span class="badge badge-muted" style="margin-top:3px;font-size:10px">Self-signup</span>` : ''}<div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button><button type="button" style="border:0;background:none;padding:0;color:var(--ink-2);font-size:11px;font-weight:600;cursor:pointer" data-qr-title="${esc(sellerDisplayNameOf(s) + ' on NEENA Shop')}" data-qr-url="${esc(sellerPageUrl(s))}">QR &amp; Share</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>${Array.isArray(s.categories) && s.categories.length ? `<div style="font-size:11px;color:var(--ink-2);margin-top:3px;max-width:260px;white-space:normal"><span style="color:var(--muted);font-weight:600">Categories:</span> ${esc(s.categories.join(', '))}</div>` : ''}${lNote}</div></div></td>
           <td><span style="font-size:12px;font-weight:600;color:${s.active ? 'var(--ok)' : 'var(--muted)'}"><span class="status-dot" style="background:${s.active ? '#10b981' : '#94a3b8'}"></span>${s.active ? 'Active' : 'Suspended'}</span></td>
           <td class="num tabular"><button type="button" data-adm-share-dlg="${esc(s.id)}" title="Change admin share % for this seller" style="border:0;background:none;padding:2px 6px;border-radius:4px;font-weight:600;color:var(--ink-2);cursor:pointer">${esc(s.commissionRate ?? defaultCommRate())}% ✎</button></td>
           <td class="num tabular" style="font-size:12px;white-space:nowrap">${delText}</td>
@@ -2636,6 +2886,7 @@ function renderAdmin(loginErr = '') {
           <td class="num tabular" style="font-weight:700;color:#b45309;white-space:nowrap">${money(st.unpaidShare)}</td>
           <td class="num tabular" style="color:var(--ok);white-space:nowrap">${money(st.settledShare)}</td>
           <td class="num" style="white-space:nowrap">
+            ${lSt === 'pending' ? `<button type="button" class="btn btn-sm" style="background:#047857;color:#fff;margin-right:4px" data-adm-logo-approve="${esc(s.id)}">Approve logo</button><button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:4px" data-adm-logo-reject="${esc(s.id)}">Reject logo</button>` : (lSt === 'approved' && validImg(s.logoUrl)) ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:4px" data-adm-logo-reject="${esc(s.id)}">Reject logo</button>` : ''}
             ${st.unpaidShare > 0 ? `<button type="button" class="btn btn-teal btn-sm" data-adm-settle="${esc(s.id)}" style="margin-right:4px">Mark paid</button>` : ''}
             <button type="button" class="btn btn-teal btn-sm" data-adm-msg-dlg="${esc(s.id)}" style="margin-right:4px">Message</button>
             <button type="button" class="btn btn-outline btn-sm" data-adm-seller="${esc(s.id)}" style="margin-right:4px">Edit</button>
@@ -2796,7 +3047,7 @@ function renderAdmin(loginErr = '') {
         <button type="button" class="icon-close" data-adm-menu-close aria-label="Close menu">×</button>
       </div>
       <nav class="admin-nav">
-        ${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : t === 'Products' && pendingProds.length ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${pendingProds.length}</small>` : t === 'Sellers' && openSellerReports.length ? `<small class="tabular" style="color:${t === adminTab ? '#fda4af' : '#be123c'}">${openSellerReports.length} report${openSellerReports.length === 1 ? '' : 's'}</small>` : t === 'Sellers' && sStats.totalUnpaidShare > 0 ? `<small class="tabular" style="font-size:11px;color:${t === adminTab ? '#fcd34d' : '#b45309'}">${money(sStats.totalUnpaidShare)}</small>` : t === 'Messages' && unreadAdminMsgs > 0 ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${unreadAdminMsgs}</small>` : ''}</button>`).join('')}
+        ${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : t === 'Products' && pendingProds.length ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${pendingProds.length}</small>` : t === 'Reviews' && unrepliedAdminReviews > 0 ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${unrepliedAdminReviews}</small>` : t === 'Sellers' && pendingLogoSellers.length ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${pendingLogoSellers.length} logo${pendingLogoSellers.length === 1 ? '' : 's'}</small>` : t === 'Sellers' && openSellerReports.length ? `<small class="tabular" style="color:${t === adminTab ? '#fda4af' : '#be123c'}">${openSellerReports.length} report${openSellerReports.length === 1 ? '' : 's'}</small>` : t === 'Sellers' && sStats.totalUnpaidShare > 0 ? `<small class="tabular" style="font-size:11px;color:${t === adminTab ? '#fcd34d' : '#b45309'}">${money(sStats.totalUnpaidShare)}</small>` : t === 'Messages' && unreadAdminMsgs > 0 ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${unreadAdminMsgs}</small>` : ''}</button>`).join('')}
         <div class="admin-nav-sep"></div>
         <button type="button" data-adm-signout style="color:var(--danger)"><span>Sign out</span></button>
       </nav>
@@ -2812,7 +3063,7 @@ function renderAdmin(loginErr = '') {
     <div class="admin-main">
       <header class="admin-topbar no-print">
         <div class="admin-topbar-l">
-          <button type="button" class="adm-burger" data-adm-menu-open aria-label="Open admin menu" aria-expanded="${adminMenuOpen}">☰${(pending.length || pendingProds.length || unreadAdminMsgs || openSellerReports.length) ? '<span class="adm-burger-dot" aria-hidden="true"></span>' : ''}</button>
+          <button type="button" class="adm-burger" data-adm-menu-open aria-label="Open admin menu" aria-expanded="${adminMenuOpen}">☰${(pending.length || pendingProds.length || pendingLogoSellers.length || unreadAdminMsgs || openSellerReports.length || unrepliedAdminReviews) ? '<span class="adm-burger-dot" aria-hidden="true"></span>' : ''}</button>
           <span class="wordmark" style="font-size:15px"><svg class="brand-mark" width="24" height="24" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-ah" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-ah)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-ah)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span>
           <span style="color:#cbd5e1">/</span>
           <h1 style="font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${adminTab}</h1>
@@ -2991,8 +3242,18 @@ function openProductDlg(p = null, sellerCtx = null) {
   const initDurVal = p?.promoDurationValue && Number(p.promoDurationValue) > 0 ? String(p.promoDurationValue) : '24';
   const initDurUnit = p?.promoDurationUnit || 'hours';
   const unitLbl = u => u === 'minutes' ? 'Minutes' : u === 'hours' ? 'Hours' : 'Days';
-  const catOptsList = getMergedCategories(adminSettings.customCategories || settings.customCategories);
+  const allCatOptsList = getMergedCategories(adminSettings.customCategories || settings.customCategories);
+  const sellerCatScope = (sellerCtx && Array.isArray(sellerCtx.categories) && sellerCtx.categories.length)
+    ? normalizeSellerCategoryList(sellerCtx.categories, adminSettings.customCategories || settings.customCategories)
+    : [];
+  const hasCatScope = sellerCatScope.length > 0;
+  let catOptsList = hasCatScope
+    ? sellerCatScope.map(name => ({ slug: slug(name), name }))
+    : allCatOptsList;
   const initCatVal = String(item.category || '');
+  if (hasCatScope && initCatVal.trim() && !catOptsList.some(c => c.slug === slug(initCatVal))) {
+    catOptsList = [{ slug: slug(initCatVal), name: initCatVal.trim() }, ...catOptsList];
+  }
   $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>${p ? 'Edit product' : 'Add product'}</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
     <form class="modal-body" id="adm-prod-form" data-id="${esc(p?.id || '')}" data-owner="${ownerRole}" data-prev-vid-path="${esc(item.videoPath || '')}" data-prev-promo-start="${esc(item.promoStartsAt || '')}" data-prev-promo-end="${esc(item.promoEndsAt || '')}">
       ${sellerApBanner}
@@ -3012,13 +3273,13 @@ function openProductDlg(p = null, sellerCtx = null) {
                   return `<button type="button" class="status-pop-opt ${on ? 'active' : ''}" role="option" aria-selected="${on}" data-dlg-cat-opt="${esc(c.name)}"><span class="chk">${on ? '✓' : ''}</span><span class="txt">${esc(c.name)}</span></button>`;
                 }).join('')}
               </div>
-              <div style="border-top:1px solid #f1f5f9;background:var(--surface);padding:8px 10px">
+              ${hasCatScope ? `<div style="border-top:1px solid #f1f5f9;background:var(--surface);padding:8px 10px;font-size:11px;color:var(--muted)">Showing your selected selling categories. Update them in Settings.</div>` : `<div style="border-top:1px solid #f1f5f9;background:var(--surface);padding:8px 10px">
                 <div style="font-size:11px;font-weight:500;color:var(--muted);margin-bottom:5px">Or custom category</div>
                 <div style="display:flex;gap:6px">
                   <input type="text" class="input" id="dlg-cat-custom-inp" placeholder="Type category…" style="height:32px;font-size:12px;flex:1;min-width:0">
                   <button type="button" class="btn btn-primary btn-sm" id="dlg-cat-custom-use" style="height:32px;padding:0 10px;font-size:12px">Use</button>
                 </div>
-              </div>
+              </div>`}
             </div>
           </div>
         </div>
@@ -3439,6 +3700,12 @@ function openSellerDlg(s = null) {
         <div class="field"><label>Admin share %</label><input class="input tabular" name="commissionRate" type="number" min="0" max="100" step="any" required value="${esc(s?.commissionRate ?? defComm)}"></div>
       </div>
       <div class="field"><label>Seller delivery fee (GH₵, optional)</label><input class="input tabular" name="deliveryFee" type="number" min="0" step="any" value="${s && s.deliveryFee !== undefined && s.deliveryFee !== null ? esc(s.deliveryFee) : ''}" placeholder="Leave blank to use store default (${esc(feeNum())})"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Enter 0 for free delivery on this seller's products.</small></div>
+      ${catMultiSelectHtml(s?.categories || [], {
+        name: 'sellerCategories',
+        label: 'Selling categories',
+        customCats: adminSettings.customCategories || settings.customCategories,
+        helper: 'Optional: leave unchecked to allow all admin categories, or pick specific categories this seller sells.'
+      })}
       ${s ? `<div class="field"><label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Active account</label></div>` : ''}
       <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
         <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
@@ -3560,6 +3827,37 @@ function shrinkFile(file) {
   });
 }
 
+function shrinkLogoFile(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), r = new FileReader();
+    r.onload = () => {
+      img.onload = () => {
+        const keepTransparent = file.type === 'image/png' || file.type === 'image/webp';
+        const enc = (maxDim, q, mime) => {
+          const k = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+          const ctx = c.getContext('2d');
+          if (!keepTransparent || mime === 'image/jpeg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height); }
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          return mime === 'image/png' ? c.toDataURL('image/png') : c.toDataURL(mime, q);
+        };
+        try {
+          if (keepTransparent) {
+            const png = enc(320, 0.92, file.type === 'image/webp' ? 'image/webp' : 'image/png');
+            if (png.length <= 220000) { res(png); return; }
+          }
+          let u = enc(360, 0.86, 'image/jpeg');
+          if (u.length > 220000) u = enc(280, 0.78, 'image/jpeg');
+          if (u.length > 220000) u = enc(200, 0.7, 'image/jpeg');
+          res(u);
+        } catch (err) { rej(err); }
+      };
+      img.onerror = rej; img.src = r.result;
+    };
+    r.onerror = rej; r.readAsDataURL(file);
+  });
+}
+
 $('#admin-view').addEventListener('click', async e => {
   const pvBtn = e.target.closest('[data-view-prod-img]');
   if (pvBtn) { const p = adminProducts.find(x => x.id === pvBtn.dataset.viewProdImg); if (p) openImgPreviewDlg(p, 'admin'); return; }
@@ -3575,8 +3873,61 @@ $('#admin-view').addEventListener('click', async e => {
     return;
   }
   const t = e.target.closest('[data-adm-tab]'); if (t) { adminTab = t.dataset.admTab; adminFlash = ''; adminMenuOpen = false; oStatusOpen = false; renderAdmin(); return; }
+  const admRevF = e.target.closest('[data-adm-rev-filter]'); if (admRevF) { admRevFilter = admRevF.dataset.admRevFilter || 'all'; renderAdmin(); return; }
+  const admRevEdit = e.target.closest('[data-adm-rev-edit]'); if (admRevEdit) { admReplyRevId = admRevEdit.dataset.admRevEdit || ''; renderAdmin(); return; }
+  if (e.target.closest('[data-adm-rev-cancel]')) { admReplyRevId = ''; renderAdmin(); return; }
+  const admRevDel = e.target.closest('[data-adm-rev-del]');
+  if (admRevDel) {
+    const rid = admRevDel.dataset.admRevDel;
+    await F.deleteDoc(F.doc(db, 'productReviews', rid)).catch(() => {});
+    adminReviews = adminReviews.filter(x => x.id !== rid);
+    reviews = reviews.filter(x => x.id !== rid);
+    sellerReviews = sellerReviews.filter(x => x.id !== rid);
+    adminFlash = 'Customer review removed.'; renderAdmin(); renderStorefront(); return;
+  }
   if (e.target.closest('[data-adm-go-pending]')) { admProdFilter = 'pending'; adminTab = 'Products'; adminFlash = ''; renderAdmin(); return; }
+  if (e.target.closest('[data-adm-go-logos]')) { adminTab = 'Sellers'; adminFlash = ''; renderAdmin(); return; }
   const apF = e.target.closest('[data-adm-ap-filter]'); if (apF) { admProdFilter = apF.dataset.admApFilter; renderAdmin(); return; }
+  const apLogoBtn = e.target.closest('[data-adm-logo-approve]');
+  if (apLogoBtn) {
+    const s = adminSellers.find(x => x.id === apLogoBtn.dataset.admLogoApprove); if (!s) return;
+    const nextLogo = validImg(s.logoPendingUrl) ? String(s.logoPendingUrl).trim() : (validImg(s.logoUrl) ? String(s.logoUrl).trim() : '');
+    if (!nextLogo) return;
+    const now = new Date().toISOString();
+    const admLabel = adminUser?.email || 'Admin';
+    await F.updateDoc(F.doc(db, 'sellers', s.id), {
+      logoUrl: nextLogo,
+      logoStatus: 'approved',
+      logoApprovedAt: now,
+      logoApprovedBy: admLabel,
+      logoPendingUrl: F.deleteField(),
+      logoRejectedAt: F.deleteField(),
+      logoRejectedBy: F.deleteField(),
+      logoRejectionReason: F.deleteField(),
+      updatedAt: now,
+    });
+    s.logoUrl = nextLogo; s.logoStatus = 'approved'; s.logoApprovedAt = now; s.logoApprovedBy = admLabel; s.updatedAt = now;
+    delete s.logoPendingUrl; delete s.logoRejectedAt; delete s.logoRejectedBy; delete s.logoRejectionReason;
+    await syncSellerDirectoryEntry(s);
+    adminFlash = `${sellerDisplayNameOf(s)}'s store logo approved and live.`;
+    renderAdmin(); renderStorefront(); return;
+  }
+  const rjLogoBtn = e.target.closest('[data-adm-logo-reject]');
+  if (rjLogoBtn) {
+    const s = adminSellers.find(x => x.id === rjLogoBtn.dataset.admLogoReject); if (!s) return;
+    const prevImg = validImg(s.logoPendingUrl) ? s.logoPendingUrl : (validImg(s.logoUrl) ? s.logoUrl : '');
+    $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Reject store logo?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+      <form class="modal-body" id="adm-logo-reject-form" data-id="${esc(s.id)}">
+        <p style="font-size:13px;color:var(--muted);margin-bottom:12px"><strong>${esc(sellerDisplayNameOf(s))}</strong>'s submitted logo will not go live until they upload a compliant logo.</p>
+        ${prevImg ? `<div style="display:flex;align-items:center;gap:12px;border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:10px;margin-bottom:12px"><img src="${esc(prevImg)}" alt="Submitted logo" style="width:54px;height:54px;border-radius:6px;border:1px solid var(--border);background:#fff;object-fit:contain;padding:3px"><div style="font-size:12px;color:var(--ink-2)"><strong>${esc(sellerDisplayNameOf(s))}</strong><div style="font-size:11px;color:var(--muted)">Submitted logo preview</div></div></div>` : ''}
+        <div class="field"><label>Reason(s) for rejection <span style="color:var(--danger)">*</span></label><textarea class="textarea" name="reason" rows="3" maxlength="300" required placeholder="e.g. Logo image is blurry, contains prohibited text/contact info, or uses copyrighted branding.">${esc(s.logoRejectionReason || '')}</textarea><div id="adm-logo-reject-err" style="font-size:12px;color:var(--danger);margin-top:4px" hidden></div></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:10px;border-top:1px solid var(--border)">
+          <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
+          <button type="submit" class="btn btn-danger btn-sm">Reject logo</button>
+        </div>
+      </form>`;
+    showBack('admin-dlg-backdrop'); return;
+  }
   const apBtn = e.target.closest('[data-adm-approve]');
   if (apBtn) {
     const p = adminProducts.find(x => x.id === apBtn.dataset.admApprove); if (!p) return;
@@ -3936,6 +4287,24 @@ $('#admin-dlg').addEventListener('click', async e => {
     else { adminFlash = `Video deleted from "${target?.name || 'product'}".`; renderAdmin(); }
     renderStorefront(); return;
   }
+  const toggleAllBtn = e.target.closest('[data-cat-toggle-all]');
+  if (toggleAllBtn) {
+    const inpName = toggleAllBtn.dataset.catToggleAll;
+    const grid = $(`[data-cat-grid="${inpName}"]`);
+    if (grid) {
+      const boxes = [...grid.querySelectorAll(`input[name="${inpName}"]`)];
+      const allChecked = boxes.length > 0 && boxes.every(b => b.checked);
+      boxes.forEach(b => {
+        b.checked = !allChecked;
+        b.closest('.cat-check-item')?.classList.toggle('checked', b.checked);
+      });
+      const selCount = boxes.filter(b => b.checked).length;
+      const cntEl = $(`[data-cat-count="${inpName}"]`);
+      if (cntEl) cntEl.textContent = `(${selCount} selected)`;
+      toggleAllBtn.textContent = selCount === boxes.length && boxes.length > 0 ? 'Clear all' : 'Select all';
+    }
+    return;
+  }
   const ok = e.target.closest('[data-adm-del-ok]');
   if (ok) {
     const pid = ok.dataset.admDelOk;
@@ -3956,6 +4325,19 @@ $('#admin-dlg').addEventListener('click', async e => {
 });
 
 $('#admin-dlg').addEventListener('change', async e => {
+  if (e.target.matches('input[name="sellerCategories"]')) {
+    const grid = e.target.closest('[data-cat-grid="sellerCategories"]');
+    if (grid) {
+      e.target.closest('.cat-check-item')?.classList.toggle('checked', e.target.checked);
+      const boxes = [...grid.querySelectorAll('input[name="sellerCategories"]')];
+      const selCount = boxes.filter(b => b.checked).length;
+      const cntEl = $('[data-cat-count="sellerCategories"]');
+      if (cntEl) cntEl.textContent = `(${selCount} selected)`;
+      const tBtn = $('[data-cat-toggle-all="sellerCategories"]');
+      if (tBtn) tBtn.textContent = selCount === boxes.length && boxes.length > 0 ? 'Clear all' : 'Select all';
+    }
+    return;
+  }
   if (e.target.id !== 'adm-img-upload') return;
   const f = e.target.files[0]; if (!f) return;
   try {
@@ -4025,6 +4407,7 @@ $('#admin-view').addEventListener('input', e => {
   if (name === 'password' && e.target.closest('#admin-login-form')) { loginPassword = value; return; }
   if (name === 'subject' && e.target.closest('#adm-reply-form')) { adminReplySubject = value; return; }
   if (name === 'body' && e.target.closest('#adm-reply-form')) { adminReplyBody = value; return; }
+  if (id === 'adm-rev-search') { admRevSearch = value; const box = $('#adm-rev-list'); if (box) box.innerHTML = adminReviewsListHtml(); return; }
   if (id === 'ao-search') oSearch = value;
   else if (id === 'ao-from') oFrom = value;
   else if (id === 'ao-to') oTo = value;
@@ -4071,8 +4454,28 @@ document.addEventListener('submit', async e => {
         : code === 'auth/too-many-requests'
         ? 'Too many failed attempts. Please wait a moment and try again.'
         : 'Incorrect username or password.';
+      toast(msg);
       renderAdmin(msg);
     }
+  }
+  if (e.target.id === 'adm-rev-reply-form') {
+    e.preventDefault();
+    const form = e.target;
+    const rid = form.dataset.id || '';
+    const fd = new FormData(form);
+    const replyText = String(fd.get('reply') || '').trim();
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      await saveProductReviewReply(rid, replyText, 'NEENA Shop', 'admin');
+      admReplyRevId = '';
+      adminFlash = 'Reply saved to review.';
+      renderAdmin(); renderStorefront();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save reply'; }
+      toast(err?.message || 'Could not save reply.');
+    }
+    return;
   }
   if (e.target.id === 'adm-order-form') {
     e.preventDefault();
@@ -4297,6 +4700,37 @@ document.addEventListener('submit', async e => {
     products = [...adminProducts];
     hideBack('admin-dlg-backdrop'); adminFlash = `"${p.name}" rejected and hidden from the shop.`; renderAdmin(); renderStorefront();
   }
+  if (e.target.id === 'adm-logo-reject-form') {
+    e.preventDefault();
+    const id = e.target.dataset.id;
+    const s = adminSellers.find(x => x.id === id); if (!s) return;
+    const reason = String(new FormData(e.target).get('reason') || '').trim().slice(0, 300);
+    const errEl = $('#adm-logo-reject-err');
+    if (!reason) {
+      if (errEl) { errEl.textContent = 'Please enter reason(s) so the seller knows why the logo was rejected.'; errEl.hidden = false; }
+      return;
+    }
+    if (errEl) errEl.hidden = true;
+    const now = new Date().toISOString();
+    const admLabel = adminUser?.email || 'Admin';
+    const revokingLiveLogo = !validImg(s.logoPendingUrl) && validImg(s.logoUrl);
+    const patch = {
+      logoStatus: 'rejected',
+      logoRejectedAt: now,
+      logoRejectedBy: admLabel,
+      logoRejectionReason: reason,
+      updatedAt: now,
+      ...(revokingLiveLogo ? { logoPendingUrl: s.logoUrl, logoUrl: F.deleteField(), logoApprovedAt: F.deleteField(), logoApprovedBy: F.deleteField() } : {}),
+    };
+    await F.updateDoc(F.doc(db, 'sellers', s.id), patch);
+    s.logoStatus = 'rejected'; s.logoRejectedAt = now; s.logoRejectedBy = admLabel; s.logoRejectionReason = reason; s.updatedAt = now;
+    if (revokingLiveLogo) {
+      s.logoPendingUrl = s.logoUrl;
+      delete s.logoUrl; delete s.logoApprovedAt; delete s.logoApprovedBy;
+    }
+    await syncSellerDirectoryEntry(s);
+    hideBack('admin-dlg-backdrop'); adminFlash = `${sellerDisplayNameOf(s)}'s store logo rejected.`; renderAdmin(); renderStorefront();
+  }
   if (e.target.id === 'adm-qstock-form') {
     e.preventDefault();
     const id = e.target.dataset.id, mode = e.target.dataset.mode, d = Object.fromEntries(new FormData(e.target));
@@ -4320,7 +4754,11 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'adm-seller-form') {
     e.preventDefault();
-    const id = e.target.dataset.id, d = Object.fromEntries(new FormData(e.target));
+    const id = e.target.dataset.id, fd = new FormData(e.target), d = Object.fromEntries(fd);
+    const selectedCategories = normalizeSellerCategoryList(
+      fd.getAll('sellerCategories'),
+      adminSettings.customCategories || settings.customCategories
+    );
     const btn = e.target.querySelector('button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     try {
@@ -4375,7 +4813,8 @@ document.addEventListener('submit', async e => {
         const upd = { username, usernameKey, authUid, authEmail, phone, commissionRate: rate, deliveryFee, active, updatedAt: now };
         const storePatch = cleanStoreName ? { storeName: cleanStoreName, storeSlug: nextStoreSlug } : { storeName: F.deleteField(), storeSlug: F.deleteField() };
         const phonePatch = newPhoneKey ? { phoneKey: newPhoneKey } : { phoneKey: F.deleteField() };
-        await F.updateDoc(F.doc(db, 'sellers', s.id), { ...upd, ...storePatch, ...phonePatch });
+        const catsPatch = selectedCategories.length ? { categories: selectedCategories } : { categories: F.deleteField() };
+        await F.updateDoc(F.doc(db, 'sellers', s.id), { ...upd, ...storePatch, ...phonePatch, ...catsPatch });
         const delChanged = (s.deliveryFee ?? null) !== (deliveryFee ?? null);
         const storeChanged = (s.storeName || '') !== cleanStoreName;
         if (username !== s.username || rate !== s.commissionRate || delChanged || storeChanged) {
@@ -4405,6 +4844,7 @@ document.addEventListener('submit', async e => {
         Object.assign(s, upd);
         if (newPhoneKey) s.phoneKey = newPhoneKey; else delete s.phoneKey;
         if (cleanStoreName) { s.storeName = cleanStoreName; s.storeSlug = nextStoreSlug; } else { delete s.storeName; delete s.storeSlug; }
+        if (selectedCategories.length) s.categories = selectedCategories; else delete s.categories;
         await syncSellerDirectoryEntry(s);
         adminFlash = newPass ? `Seller "${username}" updated with a new password.` : `Seller "${username}" updated.`;
       } else {
@@ -4428,7 +4868,7 @@ document.addEventListener('submit', async e => {
           else throw er;
         }
         const authUid = cred.user.uid;
-        const data = { username, usernameKey, authUid, authEmail, phone, ...(newPhoneKey ? { phoneKey: newPhoneKey } : {}), commissionRate: rate, deliveryFee, active: true, createdAt: now, updatedAt: now, ...(cleanStoreName ? { storeName: cleanStoreName, storeSlug: nextStoreSlug } : {}) };
+        const data = { username, usernameKey, authUid, authEmail, phone, ...(newPhoneKey ? { phoneKey: newPhoneKey } : {}), commissionRate: rate, deliveryFee, active: true, createdAt: now, updatedAt: now, ...(cleanStoreName ? { storeName: cleanStoreName, storeSlug: nextStoreSlug } : {}), ...(selectedCategories.length ? { categories: selectedCategories } : {}) };
         await F.setDoc(F.doc(db, 'sellers', authUid), data);
         await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: authUid, active: true });
         await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active: true, username, sellerId: authUid });
@@ -4664,11 +5104,12 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'seller-signup-form') {
     e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
+    const fd = new FormData(e.target), d = Object.fromEntries(fd);
     sRegStoreName = String(d.storeName || '').trim().slice(0, 60);
     sRegPhone = String(d.phone || '').trim();
     sLoginUser = String(d.username || '').trim();
     sLoginPass = String(d.password || '');
+    sRegCategories = normalizeSellerCategoryList(fd.getAll('regCategories'), settings.customCategories);
     sLoginBusy = true;
     const btn = e.target.querySelector('button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Creating account…'; }
@@ -4681,6 +5122,16 @@ document.addEventListener('submit', async e => {
       if (!sLoginUser || key.length < 2) throw new Error('Username must have at least 2 letters or numbers.');
       if (!sRegStoreName || sRegStoreName.length < 2) throw new Error('Enter your store name (at least 2 characters).');
       if (!sLoginPass || sLoginPass.length < 6) throw new Error('Password must be at least 6 characters.');
+
+      const settSnap = await F.getDoc(F.doc(db, 'settings', 'shop')).catch(() => null);
+      if (settSnap && settSnap.exists() && settSnap.data()) {
+        settings = { ...settings, ...settSnap.data() };
+      }
+      const canonicalCategories = normalizeSellerCategoryList(fd.getAll('regCategories'), settings.customCategories);
+      if (!canonicalCategories.length) {
+        throw new Error('Select at least one category of products you want to sell.');
+      }
+      sRegCategories = canonicalCategories;
 
       const lookupRef = F.doc(db, 'sellerLookups', key);
       const lkSnap = await F.getDoc(lookupRef);
@@ -4695,10 +5146,6 @@ document.addEventListener('submit', async e => {
         throw new Error('An account with this phone number already exists.');
       }
 
-      const settSnap = await F.getDoc(F.doc(db, 'settings', 'shop')).catch(() => null);
-      if (settSnap && settSnap.exists() && settSnap.data()) {
-        settings = { ...settings, ...settSnap.data() };
-      }
       const commRate = defaultCommRate();
 
       let authEmail = makeSellerEmail(key, false), cred;
@@ -4716,6 +5163,7 @@ document.addEventListener('submit', async e => {
         usernameKey: key,
         storeName: sRegStoreName,
         ...(storeSlug ? { storeSlug } : {}),
+        categories: canonicalCategories,
         authUid: uid,
         authEmail,
         phone: sRegPhone,
@@ -4737,7 +5185,7 @@ document.addEventListener('submit', async e => {
         await F.setDoc(F.doc(db, 'sellerAccounts', uid), { sellerId: uid, active: true });
         const created = { ...sellerData, id: uid };
         await syncSellerDirectoryEntry(created);
-        activeSeller = created; verifiedSellerId = uid; sLoginPass = ''; sLoginBusy = false;
+        activeSeller = created; verifiedSellerId = uid; sLoginPass = ''; sRegCategories = []; sSettingsCatsDraft = [...canonicalCategories]; sSettingsCatsSellerId = uid; sLoginBusy = false;
         startSellerListeners(uid);
         renderSeller();
         await loadSellerData(created);
@@ -4797,6 +5245,26 @@ document.addEventListener('submit', async e => {
     }
     return;
   }
+  if (e.target.id === 'seller-cats-form' && activeSeller) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const nextCats = normalizeSellerCategoryList(fd.getAll('sellerSettingsCats'), settings.customCategories);
+    if (!nextCats.length) { toast('Select at least one category of products to sell.'); return; }
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      await F.updateDoc(F.doc(db, 'sellers', activeSeller.id), { categories: nextCats, updatedAt: new Date().toISOString() });
+      activeSeller.categories = nextCats;
+      sSettingsCatsDraft = [...nextCats];
+      await syncSellerDirectoryEntry(activeSeller);
+      sellerFlash = 'Your selling categories have been updated.';
+      renderSeller(); renderStorefront();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save categories'; }
+      toast(err?.message || 'Could not update categories.');
+    }
+    return;
+  }
   if (e.target.id === 'seller-fee-form' && activeSeller) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -4809,6 +5277,25 @@ document.addEventListener('submit', async e => {
     products.forEach(p => { if (p.sellerId === activeSeller.id) p.sellerDeliveryFee = nextFee; });
     sellerFlash = nextFee === null ? 'Delivery fee reset to store default.' : nextFee === 0 ? 'Free delivery enabled for your products.' : `Delivery fee updated to ${money(nextFee)}.`;
     renderSeller(); renderStorefront();
+  }
+  if (e.target.id === 'sel-rev-reply-form' && activeSeller) {
+    e.preventDefault();
+    const form = e.target;
+    const rid = form.dataset.id || '';
+    const fd = new FormData(form);
+    const replyText = String(fd.get('reply') || '').trim();
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      await saveProductReviewReply(rid, replyText, sellerDisplayNameOf(activeSeller), 'seller');
+      selReplyRevId = '';
+      sellerFlash = 'Your reply has been posted.';
+      renderSeller(); renderStorefront();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Post reply'; }
+      toast(err?.message || 'Could not save reply.');
+    }
+    return;
   }
 });
 
@@ -4836,23 +5323,75 @@ function updateSellerStatusFilterUI() {
   if (wrap) wrap.innerHTML = sellerStatusFilterHtml();
 }
 
+function sellerReviewsListHtml(s) {
+  const q = selRevSearch.trim().toLowerCase();
+  const shown = sellerReviews.filter(rev => {
+    if (selRevFilter === 'unreplied' && String(rev.ownerReply || '').trim()) return false;
+    if (!q) return true;
+    const prod = sellerProducts.find(p => p.id === rev.productId) || products.find(p => p.id === rev.productId);
+    return [rev.authorName, rev.comment, prod?.name].join(' ').toLowerCase().includes(q);
+  });
+  if (!shown.length) return `<div class="empty-state" style="margin-top:0;padding:32px 16px"><p>${sellerReviews.length ? 'No matching reviews found.' : 'Customer reviews on your products will appear here.'}</p></div>`;
+  return `<div style="display:grid;gap:12px">${shown.map(rev => {
+    const prod = sellerProducts.find(p => p.id === rev.productId) || products.find(p => p.id === rev.productId);
+    const isEditing = selReplyRevId === rev.id;
+    return `<div class="review-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          ${prod ? prodThumbHtml(prod, 40, true) : ''}
+          <div style="min-width:0">
+            <strong style="font-size:14px;display:block">${esc(prod?.name || 'Product review')}</strong>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px">
+              <span style="font-size:12px;font-weight:600;color:var(--ink-2)">${esc(rev.authorName)}</span>
+              <span class="star-glyph" style="font-size:12px">${starsText(rev.rating)}</span>
+              <span style="font-size:11px;color:var(--muted)" class="tabular">${readableDate(rev.createdAt)}</span>
+            </div>
+          </div>
+        </div>
+        ${!isEditing ? `<button type="button" class="btn btn-teal btn-sm" data-sel-rev-edit="${esc(rev.id)}">${rev.ownerReply ? 'Edit reply' : 'Reply'}</button>` : ''}
+      </div>
+      <p style="font-size:13px;color:var(--ink-2);background:#f8fafc;border:1px solid #f1f5f9;border-radius:6px;padding:10px 12px;white-space:pre-wrap;line-height:1.5">${esc(rev.comment)}</p>
+      ${rev.ownerReply && !isEditing ? `<div class="review-reply-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-bottom:4px">
+          <strong style="color:#134e4a">Your reply (${esc(rev.ownerReplyBy || sellerDisplayNameOf(s))})</strong>
+          ${rev.ownerReplyAt ? `<span style="font-size:11px;color:#0f766e" class="tabular">${readableDate(rev.ownerReplyAt)}</span>` : ''}
+        </div>
+        <p style="font-size:13px;color:var(--ink-2);line-height:1.45;white-space:pre-wrap">${esc(rev.ownerReply)}</p>
+      </div>` : ''}
+      ${isEditing ? `<form class="review-reply-form" id="sel-rev-reply-form" data-id="${esc(rev.id)}">
+        <textarea class="textarea" name="reply" rows="2" required maxlength="800" placeholder="Thank the customer or answer their question…">${esc(rev.ownerReply || '')}</textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="submit" class="btn btn-teal btn-sm">Post reply</button>
+          <button type="button" class="btn btn-outline btn-sm" data-sel-rev-cancel>Cancel</button>
+        </div>
+      </form>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+
 function renderSeller(loginErr = '') {
   const root = $('#seller-view');
   if (!authReady) { root.innerHTML = `<div class="admin-login-wrap"><div style="font-size:14px;color:var(--muted)">Checking seller session…</div></div>`; return; }
   if (!activeSeller) {
     const isUp = sAuthMode === 'signup';
-    root.innerHTML = `<div class="admin-login-wrap"><div class="admin-login-card">
+    root.innerHTML = `<div class="admin-login-wrap"><div class="admin-login-card ${isUp ? 'signup-wide' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"><span class="wordmark"><svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#0f172a"/><path d="M25 19a7 7 0 0 1 14 0" stroke="#2dd4bf" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="#2dd4bf" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span><span style="font-size:12px;color:var(--muted)">Seller portal</span></div>
       <div class="auth-tabs" role="tablist" aria-label="Seller authentication mode">
         <button type="button" role="tab" aria-selected="${!isUp}" class="auth-tab ${!isUp ? 'active' : ''}" data-sel-auth-mode="signin">Sign in</button>
         <button type="button" role="tab" aria-selected="${isUp}" class="auth-tab ${isUp ? 'active' : ''}" data-sel-auth-mode="signup">Create account</button>
       </div>
       <h1 style="font-size:22px;margin-bottom:6px">${isUp ? 'Create a seller account' : 'Seller sign-in'}</h1>
-      <p style="font-size:13px;color:var(--muted);margin-bottom:18px">${isUp ? 'Enter your store name, phone number, username, and password to start selling.' : 'Sign in with your seller username and password.'}</p>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:18px">${isUp ? 'Enter your store name, phone number, categories, username, and password to start selling.' : 'Sign in with your seller username and password.'}</p>
       ${loginErr ? `<div class="alert alert-err">${esc(loginErr)}</div>` : ''}
       ${isUp ? `<form id="seller-signup-form">
         <div class="field"><label>Store name</label><input class="input" name="storeName" required minlength="2" maxlength="60" value="${esc(sRegStoreName)}" placeholder="e.g. Ama Fresh Market"></div>
         <div class="field"><label>Phone number</label><input class="input tabular" name="phone" type="tel" required autocomplete="tel" value="${esc(sRegPhone)}" placeholder="0240000000"></div>
+        ${catMultiSelectHtml(sRegCategories, {
+          name: 'regCategories',
+          label: 'Categories you sell',
+          customCats: settings.customCategories,
+          helper: 'Select as many categories as you plan to sell. Options match the admin shop categories.'
+        })}
         <div class="field"><label>Username</label><input class="input" name="username" required minlength="2" maxlength="32" autocomplete="username" value="${esc(sLoginUser)}" placeholder="e.g. ama_store"></div>
         <div class="field"><label>Password (min 6 characters)</label><input class="input" name="password" type="password" required minlength="6" autocomplete="new-password" value="${esc(sLoginPass)}" placeholder="At least 6 characters"></div>
         <button type="submit" class="btn btn-primary btn-block" ${sLoginBusy ? 'disabled' : ''}>${sLoginBusy ? 'Creating account…' : 'Create seller account'}</button>
@@ -4875,6 +5414,7 @@ function renderSeller(loginErr = '') {
     }
   }
   const unreadMsgs = sellerMessages.filter(m => !m.readBySeller).length;
+  const unrepliedSellerReviews = sellerReviews.filter(r => !String(r.ownerReply || '').trim()).length;
   let totalGross = 0, totalShare = 0, totalNet = 0, unpaidShare = 0, settledShare = 0;
   const unsettledOrders = [];
   sellerOrders.filter(o => o.status !== 'Cancelled').forEach(o => {
@@ -4894,10 +5434,13 @@ function renderSeller(loginErr = '') {
   let body = '';
   const sRejCnt = sellerProducts.filter(p => prodApprovalStatus(p) === 'rejected').length;
   const sPendCnt = sellerProducts.filter(p => prodApprovalStatus(p) === 'pending').length;
+  const sLogoStatus = sellerLogoStatusOf(s);
   if (sellerTab === 'Overview') {
     body = `${unreadMsgs ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px"><span>You have <strong>${unreadMsgs}</strong> unread message${unreadMsgs === 1 ? '' : 's'} from admin.</span><button type="button" class="btn btn-sm" style="background:#78350f;color:#fff" data-sel-tab="Messages">Read messages</button></div>` : ''}
     ${sRejCnt ? `<div class="alert alert-err" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span><strong>${sRejCnt}</strong> product${sRejCnt === 1 ? ' was' : 's were'} rejected by admin. Review the reason and update to resubmit.</span><button type="button" class="btn btn-danger btn-sm" data-sel-tab="Products">View products</button></div>` : ''}
     ${sPendCnt ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span><strong>${sPendCnt}</strong> product${sPendCnt === 1 ? ' is' : 's are'} waiting for admin approval before appearing in the shop.</span><button type="button" class="btn btn-outline btn-sm" data-sel-tab="Products">View products</button></div>` : ''}
+    ${sLogoStatus === 'rejected' ? `<div class="alert alert-err" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>Your store page logo was rejected by admin.</strong>${s.logoRejectionReason ? `<div style="font-size:12px;margin-top:2px">Reason: ${esc(s.logoRejectionReason)}</div>` : ''}</div><button type="button" class="btn btn-danger btn-sm" data-sel-tab="Settings">Update logo</button></div>` : ''}
+    ${sLogoStatus === 'pending' ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span>Your store page logo is awaiting admin verification before going live.</span><button type="button" class="btn btn-outline btn-sm" data-sel-tab="Settings">View status</button></div>` : ''}
     <div class="admin-bar" style="justify-content:space-between"><div><h2 style="font-size:18px">Seller overview</h2><p style="font-size:12px;color:var(--muted)">Only your products and orders containing your items are shown (${100 - rate}% yours / ${rate}% admin share).</p></div><button type="button" class="btn btn-primary btn-sm" data-sel-prod="">+ Add product</button></div>
     <div class="panel" style="max-width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#f0fdfa;border-color:#99f6e4;padding:12px 16px">
       <div style="min-width:0"><strong style="font-size:12px;color:#134e4a;display:block">Your seller page URL</strong><span style="font-family:monospace;font-size:12px;color:#115e59;word-break:break-all">${esc(sellerPageUrl(s))}</span></div>
@@ -4943,6 +5486,16 @@ function renderSeller(loginErr = '') {
         return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:3px"><button type="button" class="video-chip-inline" style="margin-left:0" data-view-prod-vid="${esc(p.id)}" title="Watch product video">▶ Video</button><button type="button" class="btn btn-danger-outline btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-sel-del-vid="${esc(p.id)}">Delete video</button></div>` : ''}${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${pOn ? `<div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2"><span class="price-old" style="font-size:11px">${money(p.price)}</span><span class="price-promo">${money(effP)}</span>${pLeft ? `<span class="promo-countdown" style="font-size:10px" data-promo-end="${esc(p.promoEndsAt)}">${esc(pLeft)}</span>` : ''}</div>` : money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL / QR</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
+  } else if (sellerTab === 'Reviews') {
+    body = `<div class="admin-bar" style="justify-content:space-between;flex-wrap:wrap">
+      <div><h2 style="font-size:18px;margin-bottom:2px">Customer reviews (${sellerReviews.length})</h2><p style="font-size:12px;color:var(--muted)">Reply to customer reviews on your products. Replies appear publicly on the product page.</p></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-sm ${selRevFilter === 'all' ? 'btn-primary' : 'btn-outline'}" data-sel-rev-filter="all">All (${sellerReviews.length})</button>
+        <button type="button" class="btn btn-sm ${selRevFilter === 'unreplied' ? 'btn-primary' : 'btn-outline'}" data-sel-rev-filter="unreplied">Needs reply (${unrepliedSellerReviews})</button>
+      </div>
+    </div>
+    <div style="margin-bottom:14px;max-width:340px"><input class="input" id="sel-rev-search" type="text" inputmode="search" placeholder="Search customer, review, or product…" value="${esc(selRevSearch)}"></div>
+    <div id="sel-rev-list">${sellerReviewsListHtml(s)}</div>`;
   } else if (sellerTab === 'Messages') {
     const ordered = [...sellerMessages].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
     body = `<div class="panel" style="max-width:740px;padding:0;overflow:hidden">
@@ -4976,13 +5529,56 @@ function renderSeller(loginErr = '') {
   } else if (sellerTab === 'Settings') {
     const defFee = feeNum(), curFee = s.deliveryFee !== undefined && s.deliveryFee !== null ? Number(s.deliveryFee) : defFee;
     const pubName = sellerDisplayNameOf(s);
+    if (sSettingsCatsSellerId !== s.id) {
+      sSettingsCatsDraft = Array.isArray(s.categories) ? [...s.categories] : [];
+      sSettingsCatsSellerId = s.id;
+    }
+    const previewLogoSrc = validImg(sLogoDraft) ? sLogoDraft : (validImg(s.logoPendingUrl) ? s.logoPendingUrl : (validImg(s.logoUrl) ? s.logoUrl : ''));
+    const hasAnyLogo = Boolean(validImg(s.logoUrl) || validImg(s.logoPendingUrl));
     body = `<div style="display:grid;gap:18px;max-width:480px">
+      <div class="panel" style="max-width:480px">
+        <h2 style="font-size:16px;margin-bottom:6px">Store page logo</h2>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:14px">Upload a logo for your seller store page. Admin verifies logos before they go live.</p>
+        ${sLogoStatus === 'approved' && validImg(s.logoUrl) ? `<div class="alert alert-ok" style="margin-bottom:14px"><strong>Approved &amp; live:</strong> Your logo is currently visible on your store page and in store search results.</div>` : ''}
+        ${sLogoStatus === 'pending' ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;margin-bottom:14px"><strong>Pending admin verification:</strong> Your submitted logo is in review and will go live once approved.</div>` : ''}
+        ${sLogoStatus === 'rejected' ? `<div class="alert alert-err" style="margin-bottom:14px"><strong>Logo rejected by admin</strong>${s.logoRejectionReason ? `<div style="font-size:12px;margin-top:4px">Reason: ${esc(s.logoRejectionReason)}</div>` : ''}<div style="font-size:11px;margin-top:4px">Upload a new logo below to submit again for verification.</div></div>` : ''}
+        <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px">
+          <div style="width:76px;height:76px;border-radius:8px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center;overflow:hidden;padding:4px;flex-shrink:0">
+            ${previewLogoSrc ? `<img src="${esc(previewLogoSrc)}" alt="Store logo preview" style="width:100%;height:100%;object-fit:contain;background:#fff">` : `<span style="font-size:11px;color:var(--muted);text-align:center">No logo</span>`}
+          </div>
+          <div style="min-width:0;flex:1">
+            <input type="file" id="seller-logo-file" accept="image/*" hidden>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <button type="button" class="btn btn-outline btn-sm" data-sel-logo-pick ${sLogoUploading || sLogoSaving ? 'disabled' : ''}>${sLogoUploading ? 'Processing…' : previewLogoSrc ? 'Choose another image' : 'Choose logo image'}</button>
+              ${sLogoDraft ? `<button type="button" class="btn btn-outline btn-sm" data-sel-logo-clear-draft ${sLogoSaving ? 'disabled' : ''}>Cancel selection</button>` : ''}
+            </div>
+            <div style="font-size:11px;color:var(--muted)">PNG, JPG, or WebP. Square or landscape works best.</div>
+            ${validImg(sLogoDraft) ? `<div style="font-size:11px;font-weight:600;color:#0f766e;margin-top:4px">Ready to submit — click below to send for admin approval.</div>` : ''}
+            ${validImg(s.logoUrl) && (validImg(sLogoDraft) || validImg(s.logoPendingUrl)) ? `<div style="font-size:11px;color:var(--muted);margin-top:3px">Your currently approved logo stays live until the new one is verified.</div>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border)">
+          <button type="button" class="btn btn-primary btn-sm" data-sel-logo-submit ${!validImg(sLogoDraft) || sLogoSaving || sLogoUploading ? 'disabled' : ''}>${sLogoSaving ? 'Submitting…' : 'Submit logo for verification'}</button>
+          ${hasAnyLogo ? `<button type="button" class="btn btn-danger-outline btn-sm" data-sel-logo-remove ${sLogoSaving ? 'disabled' : ''}>Remove logo</button>` : ''}
+        </div>
+      </div>
       <form class="panel" id="seller-store-name-form" style="max-width:480px">
         <h2 style="font-size:16px;margin-bottom:6px">Your store name</h2>
         <p style="font-size:13px;color:var(--muted);margin-bottom:14px">Customers can find your store page by typing this name or pasting your store link in the shop search bar.</p>
         <div class="alert" style="background:#f0fdfa;border-color:#99f6e4;color:#134e4a;margin-bottom:14px">Public store name: <strong>${esc(pubName)}</strong><div style="font-family:monospace;font-size:11px;margin-top:4px;word-break:break-all;color:#115e59">${esc(sellerPageUrl(s))}</div></div>
         <div class="field"><label>Store name</label><input class="input" name="storeName" maxlength="60" value="${esc(s.storeName || '')}" placeholder="e.g. Ama Fresh Market"><small style="color:var(--muted);font-size:11px;display:block;margin-top:4px">Leave blank to display your seller username (${esc(s.username)}).</small></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit" class="btn btn-primary btn-sm">Save store name</button>${s.storeName ? `<button type="button" class="btn btn-outline btn-sm" data-sel-reset-store-name>Reset to username</button>` : ''}</div>
+      </form>
+      <form class="panel" id="seller-cats-form" style="max-width:480px">
+        <h2 style="font-size:16px;margin-bottom:6px">Selling categories</h2>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:14px">Select as many categories as you want to sell from the admin catalog.</p>
+        <div class="alert" style="background:#f0fdfa;border-color:#99f6e4;color:#134e4a;margin-bottom:14px">Selected: <strong>${Array.isArray(s.categories) && s.categories.length ? esc(s.categories.join(', ')) : 'All admin categories'}</strong></div>
+        ${catMultiSelectHtml(sSettingsCatsDraft, {
+          name: 'sellerSettingsCats',
+          label: 'Available categories',
+          customCats: settings.customCategories
+        })}
+        <button type="submit" class="btn btn-primary btn-sm">Save categories</button>
       </form>
       <form class="panel" id="seller-fee-form" style="max-width:480px">
         <h2 style="font-size:16px;margin-bottom:6px">Your delivery fee</h2>
@@ -4997,7 +5593,7 @@ function renderSeller(loginErr = '') {
   const drawer = sellerMenuOpen ? `<div class="adm-drawer-wrap no-print" role="dialog" aria-modal="true"><div class="adm-drawer-bg" data-sel-menu-close></div><aside class="adm-drawer">
     <div class="admin-brand"><span class="admin-brand-l"><span>${esc(s.username)}</span></span><button type="button" class="icon-close" data-sel-menu-close>×</button></div>
     <nav class="admin-nav">
-      ${SELLER_TABS.map(t => `<button type="button" data-sel-tab="${t}" class="${t === sellerTab ? 'active' : ''}"><span>${t}</span>${t === 'Messages' && unreadMsgs ? `<small class="tabular">${unreadMsgs}</small>` : ''}</button>`).join('')}
+      ${SELLER_TABS.map(t => `<button type="button" data-sel-tab="${t}" class="${t === sellerTab ? 'active' : ''}"><span>${t}</span>${t === 'Messages' && unreadMsgs ? `<small class="tabular">${unreadMsgs}</small>` : t === 'Reviews' && unrepliedSellerReviews ? `<small class="tabular">${unrepliedSellerReviews}</small>` : ''}</button>`).join('')}
       <div class="admin-nav-sep"></div>
       <button type="button" data-sel-signout style="color:var(--danger)"><span>Sign out</span></button>
     </nav>
@@ -5006,7 +5602,7 @@ function renderSeller(loginErr = '') {
 
   root.innerHTML = `<div class="admin-shell">${drawer}<div class="admin-main">
     <header class="admin-topbar no-print"><div class="admin-topbar-l">
-      <button type="button" class="adm-burger" data-sel-menu-open aria-label="Open seller menu">☰${unreadMsgs ? '<span class="adm-burger-dot"></span>' : ''}</button>
+      <button type="button" class="adm-burger" data-sel-menu-open aria-label="Open seller menu">☰${(unreadMsgs || unrepliedSellerReviews) ? '<span class="adm-burger-dot"></span>' : ''}</button>
       <strong>${esc(s.username)}</strong><span class="badge badge-teal">Seller · ${rate}% admin share</span>
     </div><div style="display:flex;gap:8px"><button type="button" class="btn btn-outline btn-sm" data-sel-refresh ${sellerRefreshing ? 'disabled' : ''}>${sellerRefreshing ? 'Refreshing…' : 'Refresh'}</button><a href="#top" class="btn btn-outline btn-sm">Shop</a></div></header>
     <main class="admin-content">${sellerFlash ? `<div class="alert alert-ok">${esc(sellerFlash)}</div>` : ''}${sellerErrs.map(er => `<div class="alert alert-err">${esc(er)}</div>`).join('')}${body}</main>
@@ -5042,6 +5638,21 @@ function openSellerOrderDlg(o) {
 }
 
 $('#seller-view').addEventListener('click', async e => {
+  const toggleCatBtn = e.target.closest('[data-cat-toggle-all]');
+  if (toggleCatBtn) {
+    const inpName = toggleCatBtn.dataset.catToggleAll;
+    const allNames = getMergedCategories(settings.customCategories).map(c => c.name);
+    if (inpName === 'regCategories') {
+      const allOn = allNames.length > 0 && allNames.every(n => sRegCategories.some(x => slug(x) === slug(n)));
+      sRegCategories = allOn ? [] : allNames;
+      renderSeller();
+    } else if (inpName === 'sellerSettingsCats') {
+      const allOn = allNames.length > 0 && allNames.every(n => sSettingsCatsDraft.some(x => slug(x) === slug(n)));
+      sSettingsCatsDraft = allOn ? [] : allNames;
+      renderSeller();
+    }
+    return;
+  }
   const authModeBtn = e.target.closest('[data-sel-auth-mode]');
   if (authModeBtn && !sLoginBusy) { sAuthMode = authModeBtn.dataset.selAuthMode === 'signup' ? 'signup' : 'signin'; renderSeller(''); return; }
   const pvBtn = e.target.closest('[data-view-prod-img]');
@@ -5062,6 +5673,9 @@ $('#seller-view').addEventListener('click', async e => {
     }
     renderSeller(); return;
   }
+  const sRevF = e.target.closest('[data-sel-rev-filter]'); if (sRevF) { selRevFilter = sRevF.dataset.selRevFilter || 'all'; renderSeller(); return; }
+  const sRevEdit = e.target.closest('[data-sel-rev-edit]'); if (sRevEdit) { selReplyRevId = sRevEdit.dataset.selRevEdit || ''; renderSeller(); return; }
+  if (e.target.closest('[data-sel-rev-cancel]')) { selReplyRevId = ''; renderSeller(); return; }
   if (e.target.closest('[data-sel-refresh]') && activeSeller) { await loadSellerData(activeSeller, { forceServer: true, notify: true }); return; }
   if (e.target.closest('[data-sel-reset-store-name]') && activeSeller) {
     try {
@@ -5084,7 +5698,70 @@ $('#seller-view').addEventListener('click', async e => {
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-del-vid-ok="${esc(p.id)}" data-mode="seller">Delete video</button></div></div>`;
     showBack('admin-dlg-backdrop'); return;
   }
-  if (e.target.closest('[data-sel-signout]')) { stopSellerListeners(); sellerMenuOpen = false; sOStatusOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
+  if (e.target.closest('[data-sel-logo-pick]')) { $('#seller-logo-file')?.click(); return; }
+  if (e.target.closest('[data-sel-logo-clear-draft]')) { sLogoDraft = ''; renderSeller(); return; }
+  if (e.target.closest('[data-sel-logo-submit]') && activeSeller && validImg(sLogoDraft)) {
+    sLogoSaving = true; renderSeller();
+    try {
+      const cleanLogo = String(sLogoDraft).trim();
+      const now = new Date().toISOString();
+      await F.updateDoc(F.doc(db, 'sellers', activeSeller.id), {
+        logoPendingUrl: cleanLogo,
+        logoStatus: 'pending',
+        logoSubmittedAt: now,
+        logoRejectedAt: F.deleteField(),
+        logoRejectedBy: F.deleteField(),
+        logoRejectionReason: F.deleteField(),
+        updatedAt: now,
+      });
+      activeSeller.logoPendingUrl = cleanLogo;
+      activeSeller.logoStatus = 'pending';
+      activeSeller.logoSubmittedAt = now;
+      activeSeller.updatedAt = now;
+      delete activeSeller.logoRejectedAt; delete activeSeller.logoRejectedBy; delete activeSeller.logoRejectionReason;
+      sLogoDraft = '';
+      sellerFlash = 'Logo submitted for admin verification. It will go live once approved.';
+    } catch (err) {
+      toast(err?.message || 'Could not submit logo.');
+    } finally {
+      sLogoSaving = false;
+      renderSeller();
+    }
+    return;
+  }
+  if (e.target.closest('[data-sel-logo-remove]') && activeSeller) {
+    sLogoSaving = true; renderSeller();
+    try {
+      const now = new Date().toISOString();
+      await F.updateDoc(F.doc(db, 'sellers', activeSeller.id), {
+        logoUrl: F.deleteField(),
+        logoPendingUrl: F.deleteField(),
+        logoStatus: F.deleteField(),
+        logoSubmittedAt: F.deleteField(),
+        logoApprovedAt: F.deleteField(),
+        logoApprovedBy: F.deleteField(),
+        logoRejectedAt: F.deleteField(),
+        logoRejectedBy: F.deleteField(),
+        logoRejectionReason: F.deleteField(),
+        updatedAt: now,
+      });
+      delete activeSeller.logoUrl; delete activeSeller.logoPendingUrl; delete activeSeller.logoStatus;
+      delete activeSeller.logoSubmittedAt; delete activeSeller.logoApprovedAt; delete activeSeller.logoApprovedBy;
+      delete activeSeller.logoRejectedAt; delete activeSeller.logoRejectedBy; delete activeSeller.logoRejectionReason;
+      activeSeller.updatedAt = now;
+      sLogoDraft = '';
+      await syncSellerDirectoryEntry(activeSeller);
+      sellerFlash = 'Store page logo removed.';
+      renderStorefront();
+    } catch (err) {
+      toast(err?.message || 'Could not remove logo.');
+    } finally {
+      sLogoSaving = false;
+      renderSeller();
+    }
+    return;
+  }
+  if (e.target.closest('[data-sel-signout]')) { stopSellerListeners(); sellerMenuOpen = false; sOStatusOpen = false; verifiedSellerId = null; activeSeller = null; sLogoDraft = ''; sellerProducts = []; sellerOrders = []; sellerMessages = []; sellerReviews = []; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-sel-order]'); if (oBtn) { const o = sellerOrders.find(x => x.id === oBtn.dataset.selOrder); if (o) openSellerOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-sel-prod]'); if (pBtn && activeSeller) { openProductDlg(pBtn.dataset.selProd ? sellerProducts.find(x => x.id === pBtn.dataset.selProd) : null, activeSeller); return; }
   const uBtn = e.target.closest('[data-sel-url]'); if (uBtn) { const p = sellerProducts.find(x => x.id === uBtn.dataset.selUrl); if (p) openSellerProdUrlDlg(p, 'seller'); return; }
@@ -5105,6 +5782,39 @@ $('#seller-view').addEventListener('click', async e => {
   }
 });
 
+$('#seller-view').addEventListener('change', async e => {
+  if (e.target.id === 'seller-logo-file') {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (!f.type.startsWith('image/')) { toast('Please select an image file (PNG, JPG, or WebP).'); return; }
+    sLogoUploading = true; renderSeller();
+    try {
+      sLogoDraft = await shrinkLogoFile(f);
+    } catch {
+      toast('Could not read logo image.');
+    } finally {
+      sLogoUploading = false;
+      renderSeller();
+    }
+    return;
+  }
+  if (e.target.matches('input[name="regCategories"]')) {
+    const grid = e.target.closest('[data-cat-grid="regCategories"]');
+    if (grid) {
+      sRegCategories = normalizeSellerCategoryList([...grid.querySelectorAll('input[name="regCategories"]:checked')].map(b => b.value), settings.customCategories);
+      renderSeller();
+    }
+    return;
+  }
+  if (e.target.matches('input[name="sellerSettingsCats"]')) {
+    const grid = e.target.closest('[data-cat-grid="sellerSettingsCats"]');
+    if (grid) {
+      sSettingsCatsDraft = normalizeSellerCategoryList([...grid.querySelectorAll('input[name="sellerSettingsCats"]:checked')].map(b => b.value), settings.customCategories);
+      renderSeller();
+    }
+  }
+});
+
 $('#seller-view').addEventListener('input', e => {
   const { id, name, value } = e.target;
   if (e.target.closest('#seller-login-form') || e.target.closest('#seller-signup-form')) {
@@ -5117,6 +5827,7 @@ $('#seller-view').addEventListener('input', e => {
   if (name === 'body' && e.target.closest('#seller-reply-form')) { sellerReplyBody = value; return; }
   if (id === 'so-search') { sOSearch = value; renderSeller(); }
   if (id === 'sp-search') { sPSearch = value; renderSeller(); }
+  if (id === 'sel-rev-search' && activeSeller) { selRevSearch = value; const box = $('#sel-rev-list'); if (box) box.innerHTML = sellerReviewsListHtml(activeSeller); }
 });
 
 function syncRoute() {
@@ -5137,6 +5848,14 @@ function syncRoute() {
     }
   } else if (sel) {
     renderSeller();
+    if (!activeSeller) {
+      F.getDoc(F.doc(db, 'settings', 'shop')).then(sn => {
+        if (sn && sn.exists() && sn.data()) {
+          settings = { ...settings, ...sn.data() };
+          if (location.hash.toLowerCase() === '#seller' && !activeSeller) renderSeller();
+        }
+      }).catch(() => {});
+    }
     if (activeSeller && !sellerProducts.length && !sellerOrders.length) loadSellerData(activeSeller);
   }
   renderFloatingVideo();
@@ -5200,7 +5919,16 @@ U.onAuthStateChanged(auth, async u => {
       const msg = 'This account is not an admin. Its user ID is ' + u.uid;
       await U.signOut(auth);
       renderAdmin(msg);
+      return;
     }
+    try {
+      const resolved = await resolveActiveSeller(u.uid);
+      if (resolved) {
+        activeSeller = resolved;
+        verifiedSellerId = resolved.id;
+        renderStorefront();
+      }
+    } catch {}
     return;
   }
   isAdmin = true; adminUser = u; verifiedUid = u.uid; loginBusy = false; loginPassword = ''; authReady = true;
@@ -5211,6 +5939,8 @@ U.onAuthStateChanged(auth, async u => {
       if (isAdmin && $('#admin-dlg-backdrop').hidden && ['Overview', 'Orders'].includes(adminTab)) loadAdminData();
     }, 60000);
     await loadAdminData();
+  } else {
+    renderStorefront();
   }
 });
 
