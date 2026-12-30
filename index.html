@@ -74254,11 +74254,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 			return;
 		}
 		if (locationEval.requiresPrepay) {
-			const slug = normalizePaystackSlug(settings.paystackCommissionSlug || "");
-			if (!slug) {
-				setError("Pre-payment is required for your location, but the shop Paystack payment page slug is not configured yet. Please contact admin.");
-				return;
-			}
+			const slug = normalizePaystackSlug(settings.paystackCommissionSlug || "") || "neena-shop";
 			setSubmitting(true);
 			setError("");
 			try {
