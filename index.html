@@ -426,7 +426,9 @@
   .qr-status { font-size: 11px; font-weight: 500; color: #0f766e; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 6px; padding: 6px 10px; margin-top: 8px; text-align: center; }
   .promo-badge { position: absolute; left: 10px; top: 10px; background: #e11d48; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 5px; box-shadow: 0 1px 3px rgba(15,23,42,.2); font-variant-numeric: tabular-nums; z-index: 2; }
   .video-chip { position: absolute; right: 10px; top: 10px; display: inline-flex; align-items: center; gap: 4px; background: rgba(15,23,42,.82); color: #fff; font-size: 10px; font-weight: 600; padding: 3px 7px; border-radius: 5px; backdrop-filter: blur(4px); z-index: 2; }
-  .video-chip-inline { display: inline-flex; align-items: center; gap: 4px; background: #0f172a; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
+  .video-chip-inline { display: inline-flex; align-items: center; gap: 4px; background: #0f172a; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; border: 0; }
+  button.video-chip-inline { cursor: pointer; transition: background 140ms ease; }
+  button.video-chip-inline:hover { background: #0f766e; }
   .price-old { text-decoration: line-through; color: #94a3b8; font-weight: 500; font-size: 12px; }
   .price-promo { color: #be123c; font-weight: 700; }
   .promo-countdown { font-size: 11px; font-weight: 600; color: #92400e; font-variant-numeric: tabular-nums; }
@@ -451,6 +453,19 @@
   .float-vid-mini { position: fixed; right: 16px; bottom: 16px; z-index: 45; height: 40px; border: 0; border-radius: 999px; background: #0f172a; color: #fff; font-size: 12px; font-weight: 600; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 14px 30px rgba(2,6,23,.35); cursor: pointer; }
   .float-vid-mini.offset-bag { bottom: 72px; }
   @media (min-width: 640px) { .float-vid-mini.offset-bag { bottom: 20px; } }
+  .star-pill { display: inline-flex; align-items: center; gap: 3px; color: #b45309; font-weight: 600; font-size: 11px; }
+  .star-glyph { color: #f59e0b; letter-spacing: 1px; }
+  .star-picker { display: inline-flex; align-items: center; gap: 4px; }
+  .star-pick-btn { width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 6px; background: #fff; font-size: 18px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #cbd5e1; transition: transform 120ms ease, border-color 120ms ease; }
+  .star-pick-btn.on { color: #f59e0b; border-color: #fde68a; background: #fffbeb; }
+  .star-pick-btn:hover { transform: scale(1.06); }
+  .reviews-grid { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 820px) { .reviews-grid { grid-template-columns: 1fr; } }
+  .review-card { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; background: var(--surface-2); border-radius: 8px; margin-bottom: 18px; }
+  .auth-tab { height: 34px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .auth-tab.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+  .rep-card { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 </style>
 <script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
@@ -646,6 +661,10 @@
 
 <div class="backdrop" id="seller-dlg-backdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true" id="seller-dlg"></div>
+</div>
+
+<div class="backdrop" id="report-dlg-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Report seller" id="report-dlg"></div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -936,7 +955,15 @@ const SAMPLES = [
 ].map(([name, category, price, description], i) => ({ id: 'sample-' + (i + 1), name, category, price, stock: 10, visible: true, description }));
 const STATUSES = ['Pending', 'Confirmed', 'Out for delivery', 'Delivered', 'Cancelled'];
 const TABS = ['Overview', 'Orders', 'Products', 'Sellers', 'Messages', 'Customers', 'Reports', 'Settings'];
-const SELLER_TABS = ['Overview', 'Orders', 'Products', 'Messages', 'Payouts', 'Delivery fee'];
+const SELLER_TABS = ['Overview', 'Orders', 'Products', 'Messages', 'Payouts', 'Settings'];
+const SELLER_REPORT_REASONS = [
+  'Fake or counterfeit product',
+  'Misleading item description or price',
+  'Scam or suspicious payment request',
+  'Offensive or abusive behaviour',
+  'Prohibited or unsafe item',
+  'Other concern',
+];
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -945,6 +972,12 @@ const day = d => { if (!d) return ''; const dt = new Date(d); return isNaN(dt) ?
 const readableDate = d => { if (!d) return ''; const dt = new Date(d); return isNaN(dt) ? '' : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const slug = v => String(v || '').toLowerCase().replace(/&/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const phoneWA = p => String(p || '').replace(/\D/g, '').replace(/^0/, '233');
+const normalizePhoneKey = p => {
+  const digits = String(p || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('233') && digits.length === 12) return '0' + digits.slice(3);
+  return digits;
+};
 const orderTotal = o => (o.items || []).reduce((s, i) => s + Number(i.qty) * Number(i.price), 0) + Number(o.deliveryFee || 0);
 const statusColor = s => ({ Confirmed: '#047857', 'Out for delivery': '#0369a1', Delivered: '#0f766e', Cancelled: '#be123c', Pending: '#b45309' }[s] || '#b45309');
 const cellCsv = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
@@ -994,6 +1027,8 @@ const hideBack = id => {
   if (el) el.hidden = true;
   if (id === 'bag-backdrop') renderFloatingVideo();
   if (id === 'admin-dlg-backdrop') {
+    const pvVid = el ? el.querySelector('video') : null;
+    if (pvVid) { try { pvVid.pause(); } catch {} }
     dlgVideoCanceled = true;
     if (dlgVideoUploadTask) {
       try { dlgVideoUploadTask.cancel(); } catch {}
@@ -1005,6 +1040,8 @@ const hideBack = id => {
 
 let catalogLoaded = false;
 let products = [...SAMPLES];
+let reviews = [];
+let sellerDirectory = [];
 let settings = { deliveryFee: 30 };
 let cart = {};
 try { cart = JSON.parse(localStorage.getItem('akatiCart')) || {}; } catch {}
@@ -1018,8 +1055,11 @@ const STORE_SORT_OPTS = [
 ];
 let storeCatCache = { opts: [], counts: {}, total: 0 };
 let urlSellerKey = '', urlProductKey = '', pageQty = 1, storeSearchQ = '';
+let reviewDraft = { rating: 5, authorName: '', comment: '', err: '', msg: '', busy: false };
+let reportDraft = { sellerId: '', sellerName: '', sellerUsername: '', productId: '', productName: '', source: 'seller-page', reason: SELLER_REPORT_REASONS[0], details: '', reporterName: '', reporterContact: '', err: '', ok: false, busy: false };
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
-let adminOrders = [], adminProducts = [], adminSellers = [], adminMessages = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
+let adminOrders = [], adminProducts = [], adminSellers = [], adminSellerReports = [], adminMessages = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
+let reportFilter = 'open';
 let activeThreadSellerId = '', adminReplySubject = '', adminReplyBody = '';
 let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null, admProdFilter = 'all';
 let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false, dlgOrderStockDeducted = false;
@@ -1028,7 +1068,18 @@ let isAppOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
 let activeSeller = null, verifiedSellerId = null, sellerTab = 'Overview', sellerMenuOpen = false;
 let sellerProducts = [], sellerOrders = [], sellerSettlements = [], sellerMessages = [], sellerReplyBody = '', sellerFlash = '', sellerErrs = [];
-let sLoginUser = '', sLoginPass = '', sLoginBusy = false, sOSearch = '', sOStatus = '', sOStatusOpen = false, sPSearch = '';
+let sAuthMode = 'signin', sLoginUser = '', sLoginPass = '', sRegPhone = '', sRegStoreName = '', sLoginBusy = false, sOSearch = '', sOStatus = '', sOStatusOpen = false, sPSearch = '';
+
+const reviewStatsFor = pid => {
+  const list = reviews.filter(r => r.productId === pid);
+  if (!list.length) return { count: 0, avg: 0, list };
+  const sum = list.reduce((s, r) => s + Number(r.rating || 0), 0);
+  return { count: list.length, avg: Math.round((sum / list.length) * 10) / 10, list };
+};
+const starsText = n => {
+  const v = Math.max(0, Math.min(5, Math.round(Number(n || 0))));
+  return '★'.repeat(v) + '☆'.repeat(5 - v);
+};
 
 const prodApprovalStatus = p => (p && (p.approvalStatus === 'pending' || p.approvalStatus === 'approved' || p.approvalStatus === 'rejected')) ? p.approvalStatus : 'approved';
 const isProdLive = p => p && p.visible !== false && prodApprovalStatus(p) === 'approved';
@@ -1276,6 +1327,7 @@ function renderStorefront() {
       const pct = promoPct(p);
       const pLeft = promoOn ? fmtPromoLeft(p.promoEndsAt) : '';
       const hasVid = validVid(p.videoUrl);
+      const revStat = reviewStatsFor(p.id);
       singleView.innerHTML = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:18px">
           <button type="button" class="link-underline" data-store-home>← All products</button>
           ${p.sellerId && sSlug ? `<span>/</span><button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}">${esc(pSellerName)}</button>` : ''}
@@ -1289,9 +1341,9 @@ function renderStorefront() {
               ${hasVid ? `<button type="button" data-fv-reopen style="position:absolute;left:12px;bottom:12px;border:0;border-radius:999px;background:rgba(15,23,42,.85);color:#fff;font-size:12px;font-weight:600;padding:6px 12px;cursor:pointer">▶ Video playing</button>` : ''}
             </div>
             <div class="pdp-info" style="padding:28px">
-              <div class="card-meta"><span>${esc(p.category || 'General')}</span><span>·</span><span style="color:${inStock ? 'var(--ok)' : 'var(--danger)'};font-weight:500">${inStock ? p.stock + ' in stock' : 'Sold out'}</span></div>
+              <div class="card-meta" style="flex-wrap:wrap"><span>${esc(p.category || 'General')}</span><span>·</span><span style="color:${inStock ? 'var(--ok)' : 'var(--danger)'};font-weight:500">${inStock ? p.stock + ' in stock' : 'Sold out'}</span>${revStat.count ? `<span>·</span><a href="#product-reviews" class="star-pill" style="font-size:12px"><span class="star-glyph">★</span>${revStat.avg} (${revStat.count} ${revStat.count === 1 ? 'review' : 'reviews'})</a>` : ''}</div>
               <h1 style="font-size:28px;line-height:1.18">${esc(p.name)}</h1>
-              ${p.sellerId && sSlug ? `<div style="font-size:12px;color:var(--muted)">Sold by <strong>${esc(pSellerName)}</strong> · <button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}">Visit ${esc(pSellerName)}</button></div>` : ''}
+              ${p.sellerId && sSlug ? `<div style="font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:6px"><span>Sold by <strong>${esc(pSellerName)}</strong></span><span>·</span><button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}">Visit ${esc(pSellerName)}</button><span>·</span><button type="button" class="link-underline" style="color:var(--danger)" data-report-seller="${esc(p.sellerId)}" data-rs-name="${esc(pSellerName)}" data-rs-user="${esc(p.sellerUsername || '')}" data-rs-pid="${esc(p.id)}" data-rs-pname="${esc(p.name)}" data-rs-src="product-page">Report seller</button></div>` : ''}
               ${promoOn
                 ? `<div style="display:grid;gap:4px">
                     <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px" class="tabular">
@@ -1316,13 +1368,50 @@ function renderStorefront() {
             </div>
           </div>
         </div>
+        <div id="product-reviews" style="margin-top:40px;padding-top:24px;border-top:1px solid var(--border)">
+          <div class="sec-head-row" style="margin-bottom:16px">
+            <div>
+              <h2>Customer reviews</h2>
+              <p style="font-size:13px;color:var(--muted);margin-top:4px">${revStat.count ? `<span class="star-pill" style="font-size:13px"><span class="star-glyph">${starsText(Math.round(revStat.avg))}</span> ${revStat.avg} out of 5</span> · ${revStat.count} ${revStat.count === 1 ? 'review' : 'reviews'}` : 'No reviews yet. Be the first to review this product.'}</p>
+            </div>
+          </div>
+          <div class="reviews-grid">
+            <form class="panel" id="product-review-form" data-pid="${esc(p.id)}" data-sid="${esc(p.sellerId || '')}" style="margin:0">
+              <h3 style="font-size:15px;margin-bottom:10px">Write a review</h3>
+              ${reviewDraft.err ? `<div class="alert alert-err">${esc(reviewDraft.err)}</div>` : ''}
+              ${reviewDraft.msg ? `<div class="alert alert-ok">${esc(reviewDraft.msg)}</div>` : ''}
+              <div class="field">
+                <label>Your rating</label>
+                <div class="star-picker" id="rev-star-picker">
+                  ${[1,2,3,4,5].map(st => `<button type="button" class="star-pick-btn ${st <= reviewDraft.rating ? 'on' : ''}" data-rev-star="${st}" aria-label="${st} star${st === 1 ? '' : 's'}">★</button>`).join('')}
+                  <span style="font-size:12px;color:var(--muted);margin-left:6px" id="rev-star-txt">${reviewDraft.rating}/5</span>
+                </div>
+              </div>
+              <div class="field"><label>Your name</label><input class="input" name="authorName" required maxlength="60" value="${esc(reviewDraft.authorName)}" placeholder="e.g. Kwame"></div>
+              <div class="field"><label>Your review</label><textarea class="textarea" name="comment" required maxlength="600" rows="3" placeholder="Share what you liked or didn't like about this item…">${esc(reviewDraft.comment)}</textarea></div>
+              <button type="submit" class="btn btn-primary btn-block" ${reviewDraft.busy ? 'disabled' : ''}>${reviewDraft.busy ? 'Posting review…' : 'Submit review'}</button>
+            </form>
+            <div style="display:grid;gap:12px">
+              ${revStat.list.length ? revStat.list.map(rv => `<div class="review-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <strong style="font-size:14px">${esc(rv.authorName)}</strong>
+                    <span class="star-glyph" style="font-size:13px">${starsText(rv.rating)}</span>
+                  </div>
+                  <span style="font-size:11px;color:var(--muted)" class="tabular">${readableDate(rv.createdAt)}</span>
+                </div>
+                <p style="font-size:14px;color:var(--ink-2);line-height:1.5;white-space:pre-wrap">${esc(rv.comment)}</p>
+              </div>`).join('') : `<div class="empty-state" style="margin-top:0;padding:32px 16px"><p>No customer reviews yet for ${esc(p.name)}.</p></div>`}
+            </div>
+          </div>
+        </div>
         ${related.length ? `<div style="margin-top:40px;padding-top:24px;border-top:1px solid var(--border)">
           <div class="sec-head-row"><h2>${p.sellerId ? `More from ${esc(pSellerName)}` : 'More products'}</h2>${p.sellerId && sSlug ? `<button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}">View seller store →</button>` : ''}</div>
           <div class="product-grid">${related.map(rel => {
-            const rpOn = isPromoActive(rel), rpEff = effectivePrice(rel), rpPct = promoPct(rel), rpVid = validVid(rel.videoUrl);
+            const rpOn = isPromoActive(rel), rpEff = effectivePrice(rel), rpPct = promoPct(rel), rpVid = validVid(rel.videoUrl), rRev = reviewStatsFor(rel.id);
             return `<article class="card">
             <button type="button" class="card-media" style="position:relative" data-open-page-p="${esc((rel.slug && rel.slug.trim()) || rel.id)}">${validImg(rel.image) ? `<img src="${esc(rel.image)}" alt="${esc(rel.name)}" referrerpolicy="no-referrer">` : `<div class="card-fallback"><b>${esc((rel.name || 'N')[0])}</b><span>${esc(rel.category || 'NEENA')}</span></div>`}${rpOn ? `<span class="promo-badge">-${rpPct}%</span>` : ''}${rpVid ? `<span class="video-chip">▶ Video</span>` : ''}</button>
-            <div class="card-body"><div class="card-meta"><span>${esc(rel.category || 'General')}</span></div><button type="button" class="card-title" data-open-page-p="${esc((rel.slug && rel.slug.trim()) || rel.id)}">${esc(rel.name)}</button><div class="card-foot">${rpOn ? `<span class="tabular" style="display:flex;flex-direction:column;line-height:1.15"><span class="price-old" style="font-size:11px">${money(rel.price)}</span><span class="price-promo">${money(rpEff)}</span></span>` : `<span class="card-price tabular">${money(rel.price)}</span>`}<button type="button" class="btn btn-primary btn-sm" data-add="${esc(rel.id)}" ${Number(rel.stock || 0) <= 0 ? 'disabled' : ''}>${Number(rel.stock || 0) <= 0 ? 'Sold out' : 'Add'}</button></div></div>
+            <div class="card-body"><div class="card-meta" style="justify-content:space-between"><span>${esc(rel.category || 'General')}</span>${rRev.count ? `<span class="star-pill"><span class="star-glyph">★</span>${rRev.avg} (${rRev.count})</span>` : ''}</div><button type="button" class="card-title" data-open-page-p="${esc((rel.slug && rel.slug.trim()) || rel.id)}">${esc(rel.name)}</button><div class="card-foot">${rpOn ? `<span class="tabular" style="display:flex;flex-direction:column;line-height:1.15"><span class="price-old" style="font-size:11px">${money(rel.price)}</span><span class="price-promo">${money(rpEff)}</span></span>` : `<span class="card-price tabular">${money(rel.price)}</span>`}<button type="button" class="btn btn-primary btn-sm" data-add="${esc(rel.id)}" ${Number(rel.stock || 0) <= 0 ? 'disabled' : ''}>${Number(rel.stock || 0) <= 0 ? 'Sold out' : 'Add'}</button></div></div>
           </article>`;
           }).join('')}</div>
         </div>` : ''}`;
@@ -1346,8 +1435,19 @@ function renderStorefront() {
   const sellerProds = isSellerPage ? allLive.filter(p => belongsToSellerKey(p, urlSellerKey)) : allLive;
   const visible = isSellerPage ? sellerProds : allLive;
   const sellerSample = isSellerPage ? sellerProds.find(p => p.sellerStoreName || p.sellerUsername) : null;
-  const sellerDisplayName = isSellerPage ? (sellerSample?.sellerStoreName || sellerSample?.sellerUsername || urlSellerKey) : '';
-  const hasCustomStoreName = Boolean(sellerSample?.sellerStoreName);
+  const normUrlSeller = slugUser(urlSellerKey);
+  const dirSeller = isSellerPage ? sellerDirectory.find(entry => {
+    if (!entry || entry.active === false) return false;
+    if (entry.sellerId === urlSellerKey) return true;
+    if (!normUrlSeller) return false;
+    return slugUser(entry.storeSlug || '') === normUrlSeller ||
+      slugUser(entry.storeName || '') === normUrlSeller ||
+      slugUser(entry.usernameKey || entry.username || '') === normUrlSeller;
+  }) : null;
+  const sellerDisplayName = isSellerPage
+    ? (dirSeller?.storeName || dirSeller?.displayName || sellerSample?.sellerStoreName || sellerSample?.sellerUsername || urlSellerKey)
+    : '';
+  const hasCustomStoreName = Boolean(dirSeller?.storeName || sellerSample?.sellerStoreName);
 
   if (isSellerPage) {
     defHero.hidden = true;
@@ -1355,13 +1455,16 @@ function renderStorefront() {
     sellerBanner.hidden = false;
     const sFee = sellerProds.find(p => p.sellerDeliveryFee !== undefined && p.sellerDeliveryFee !== null)?.sellerDeliveryFee;
     const sStoreUrl = sellerPageUrl({
-      id: sellerSample?.sellerId || urlSellerKey,
-      username: sellerSample?.sellerUsername || sellerDisplayName,
-      storeName: sellerSample?.sellerStoreName || '',
+      id: dirSeller?.sellerId || sellerSample?.sellerId || urlSellerKey,
+      username: dirSeller?.username || sellerSample?.sellerUsername || sellerDisplayName,
+      storeName: dirSeller?.storeName || sellerSample?.sellerStoreName || '',
+      storeSlug: dirSeller?.storeSlug || '',
     });
     if (location.hash.toLowerCase() !== '#admin' && location.hash.toLowerCase() !== '#seller') {
       document.title = `${sellerDisplayName} — NEENA Shop`;
     }
+    const bannerSid = dirSeller?.sellerId || sellerSample?.sellerId || urlSellerKey;
+    const bannerUsername = dirSeller?.username || sellerSample?.sellerUsername || '';
     sellerBanner.innerHTML = `<div class="container">
       <button type="button" class="link-underline" data-store-home style="font-size:12px;color:var(--muted)">← All NEENA Shop products</button>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px;margin-top:12px">
@@ -1370,7 +1473,10 @@ function renderStorefront() {
           <h1 style="font-size:32px;line-height:1.12">${esc(hasCustomStoreName ? sellerDisplayName : `${sellerDisplayName}'s Store`)}</h1>
           <p class="tabular" style="font-size:14px;color:var(--muted);margin-top:6px">${sellerProds.length} ${sellerProds.length === 1 ? 'product' : 'products'} available${sFee !== undefined && sFee !== null ? ` · Delivery: ${Number(sFee) === 0 ? 'Free' : money(sFee)}` : ''} · Pay cash on delivery</p>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(sStoreUrl)}" data-copy-lbl="Seller store link copied">Copy store link</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(sStoreUrl)}" data-copy-lbl="Seller store link copied">Copy store link</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" data-report-seller="${esc(bannerSid)}" data-rs-name="${esc(sellerDisplayName)}" data-rs-user="${esc(bannerUsername)}" data-rs-src="seller-page">Report seller</button>
+        </div>
       </div>
     </div>`;
   } else {
@@ -1422,6 +1528,12 @@ function renderStorefront() {
       const pastedSellerKey = extractSellerKeyFromSearch(rawStoreQ);
       const sqSlug = slugUser(pastedSellerKey || rawStoreQ);
       const storeMap = new Map();
+      sellerDirectory.forEach(entry => {
+        if (!entry || entry.active === false) return;
+        const displayName = String(entry.storeName || entry.displayName || entry.username || 'Seller').trim();
+        const storeKey = (entry.storeSlug && entry.storeSlug.trim()) || slugProduct(entry.storeName || '') || (entry.usernameKey && entry.usernameKey.trim()) || slugUser(entry.username || '') || entry.sellerId;
+        storeMap.set(entry.sellerId, { sellerId: entry.sellerId, displayName, username: entry.username || '', storeKey, productCount: 0 });
+      });
       allLive.forEach(p => {
         if (!p.sellerId) return;
         const displayName = sellerDisplayNameOf(p);
@@ -1443,7 +1555,7 @@ function renderStorefront() {
       if (matchedStores.length) {
         matchBox.innerHTML = `<div class="store-matches">
           <div class="store-matches-grid">${matchedStores.map(st => `<button type="button" class="store-match-card" data-visit-seller="${esc(st.storeKey)}">
-            <div><strong>${esc(st.displayName)}</strong><small>${st.productCount} ${st.productCount === 1 ? 'product' : 'products'}${st.username && st.username !== st.displayName ? ` · @${esc(st.username)}` : ''}</small></div>
+            <div><strong>${esc(st.displayName)}</strong><small>${st.productCount === 0 ? 'No products yet' : `${st.productCount} ${st.productCount === 1 ? 'product' : 'products'}`}${st.username && st.username !== st.displayName ? ` · @${esc(st.username)}` : ''}</small></div>
             <span class="store-match-cta">Visit store →</span>
           </button>`).join('')}</div>
         </div>`;
@@ -1476,6 +1588,7 @@ function renderStorefront() {
     const pct = promoPct(p);
     const pLeft = promoOn ? fmtPromoLeft(p.promoEndsAt) : '';
     const hasVid = validVid(p.videoUrl);
+    const rStat = reviewStatsFor(p.id);
     return `<article class="card">
       <button type="button" class="card-media" style="position:relative" data-open-page-p="${esc(pKey)}" aria-label="View details for ${esc(p.name)}">
         ${validImg(p.image) ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : `<div class="card-fallback"><b>${esc((p.name || 'N')[0])}</b><span>${esc(p.category || 'NEENA')}</span></div>`}
@@ -1483,7 +1596,10 @@ function renderStorefront() {
         ${hasVid ? `<span class="video-chip">▶ Video</span>` : ''}
       </button>
       <div class="card-body">
-        <div class="card-meta"><span>${esc(p.category || 'General')}</span>${!inStock ? '<span>·</span><span class="sold">Sold out</span>' : ''}</div>
+        <div class="card-meta" style="justify-content:space-between;flex-wrap:wrap">
+          <div style="display:flex;gap:6px;align-items:center"><span>${esc(p.category || 'General')}</span>${!inStock ? '<span>·</span><span class="sold">Sold out</span>' : ''}</div>
+          ${rStat.count ? `<span class="star-pill"><span class="star-glyph">★</span>${rStat.avg} (${rStat.count})</span>` : ''}
+        </div>
         <button type="button" class="card-title" data-open-page-p="${esc(pKey)}">${esc(p.name)}</button>
         ${pLeft ? `<div class="promo-countdown" style="margin-top:4px" data-promo-end="${esc(p.promoEndsAt)}" data-promo-prefix="Ends in ">Ends in ${esc(pLeft)}</div>` : ''}
         <div class="card-foot" style="align-items:flex-end">
@@ -1499,7 +1615,7 @@ function renderStorefront() {
   if (q && activeCat) $('#empty-title').textContent = `No items match that search in ${activeName}.`;
   else if (activeCat) $('#empty-title').textContent = `No ${(activeName || '').toLowerCase()} items listed yet.`;
   else if (q) $('#empty-title').textContent = 'No items match that search.';
-  else if (isSellerPage) $('#empty-title').textContent = `No live products in ${sellerDisplayName}'s store yet.`;
+  else if (isSellerPage) $('#empty-title').textContent = `No products in ${sellerDisplayName} yet.`;
   else $('#empty-title').textContent = 'No products available yet.';
 
   const lines = cartLines();
@@ -1513,6 +1629,55 @@ function renderStorefront() {
   applySettingsToStore();
 }
 
+function renderReportDlg() {
+  const dlg = $('#report-dlg');
+  if (!dlg) return;
+  if (reportDraft.ok) {
+    dlg.innerHTML = `<div class="modal-head"><h2>Report seller</h2><button type="button" class="icon-close" data-close="report-dlg-backdrop" aria-label="Close">×</button></div>
+      <div class="modal-body" style="text-align:center;padding:30px 24px">
+        <div style="width:48px;height:48px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:grid;place-items:center;margin:0 auto 12px;font-size:22px">✓</div>
+        <h3 style="font-size:18px;margin-bottom:6px">Report submitted</h3>
+        <p style="font-size:14px;color:var(--muted);margin-bottom:18px">Thank you. The shop administrator will review your report about <strong>${esc(reportDraft.sellerName)}</strong>.</p>
+        <button type="button" class="btn btn-primary btn-sm" data-close="report-dlg-backdrop">Close</button>
+      </div>`;
+    return;
+  }
+  dlg.innerHTML = `<div class="modal-head"><div><h2>Report seller</h2><small style="color:var(--muted)">Seller: ${esc(reportDraft.sellerName)}${reportDraft.productName ? ` · Product: ${esc(reportDraft.productName)}` : ''}</small></div><button type="button" class="icon-close" data-close="report-dlg-backdrop" aria-label="Close">×</button></div>
+    <form class="modal-body" id="report-seller-form">
+      ${reportDraft.err ? `<div class="alert alert-err">${esc(reportDraft.err)}</div>` : ''}
+      <div class="field"><label>Reason</label><select class="select" name="reason">${SELLER_REPORT_REASONS.map(r => `<option value="${esc(r)}" ${reportDraft.reason === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+      <div class="field"><label>Details <span style="color:var(--danger)">*</span></label><textarea class="textarea" name="details" required maxlength="1000" rows="3" placeholder="Explain the issue clearly so the admin can investigate…">${esc(reportDraft.details)}</textarea></div>
+      <div class="two-col">
+        <div class="field"><label>Your name (optional)</label><input class="input" name="reporterName" maxlength="80" value="${esc(reportDraft.reporterName)}" placeholder="e.g. Ama"></div>
+        <div class="field"><label>Phone / contact (optional)</label><input class="input" name="reporterContact" maxlength="60" value="${esc(reportDraft.reporterContact)}" placeholder="e.g. 0240000000"></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="report-dlg-backdrop">Cancel</button>
+        <button type="submit" class="btn btn-danger btn-sm" ${reportDraft.busy ? 'disabled' : ''}>${reportDraft.busy ? 'Submitting…' : 'Submit report'}</button>
+      </div>
+    </form>`;
+}
+
+function openReportSellerDlg(info) {
+  reportDraft = {
+    sellerId: info.sellerId || '',
+    sellerName: info.sellerName || 'Seller',
+    sellerUsername: info.sellerUsername || '',
+    productId: info.productId || '',
+    productName: info.productName || '',
+    source: info.source === 'product-page' ? 'product-page' : 'seller-page',
+    reason: SELLER_REPORT_REASONS[0],
+    details: '',
+    reporterName: '',
+    reporterContact: '',
+    err: '',
+    ok: false,
+    busy: false,
+  };
+  renderReportDlg();
+  showBack('report-dlg-backdrop');
+}
+
 function openProductModal(id) {
   const p = products.find(x => x.id === id); if (!p) return;
   const inStock = Number(p.stock || 0) > 0;
@@ -1521,13 +1686,14 @@ function openProductModal(id) {
   const sSlug = p.sellerId ? (slugProduct(p.sellerStoreName || '') || slugUser(p.sellerUsername || '') || p.sellerId) : '';
   const pSellerName = p.sellerStoreName || p.sellerUsername || 'Seller';
   const pKey = (p.slug && p.slug.trim()) || p.id;
+  const rStat = reviewStatsFor(p.id);
   $('#pdp-modal').innerHTML = `<button type="button" class="icon-close" data-close="pdp-backdrop" aria-label="Close" style="position:absolute;right:12px;top:12px;z-index:2;background:#fff;border:1px solid var(--border)">×</button>
     <div class="pdp-grid">
       <div class="pdp-media">${validImg(p.image) ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : `<div class="card-fallback"><b style="font-size:48px">${esc((p.name || 'N')[0])}</b><span>${esc(p.category || 'NEENA')}</span></div>`}</div>
       <div class="pdp-info">
-        <div class="card-meta"><span>${esc(p.category || 'General')}</span><span>·</span><span style="color:${inStock ? 'var(--ok)' : 'var(--danger)'};font-weight:500">${inStock ? p.stock + ' in stock' : 'Sold out'}</span></div>
+        <div class="card-meta" style="flex-wrap:wrap"><span>${esc(p.category || 'General')}</span><span>·</span><span style="color:${inStock ? 'var(--ok)' : 'var(--danger)'};font-weight:500">${inStock ? p.stock + ' in stock' : 'Sold out'}</span>${rStat.count ? `<span>·</span><span class="star-pill"><span class="star-glyph">★</span>${rStat.avg} (${rStat.count})</span>` : ''}</div>
         <h2 style="font-size:24px;line-height:1.2">${esc(p.name)}</h2>
-        ${p.sellerId && sSlug ? `<div style="font-size:12px;color:var(--muted)">Sold by ${esc(pSellerName)} · <button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}" data-close-after="pdp-backdrop">Visit seller store</button></div>` : ''}
+        ${p.sellerId && sSlug ? `<div style="font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span>Sold by ${esc(pSellerName)}</span><span>·</span><button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}" data-close-after="pdp-backdrop">Visit seller store</button><span>·</span><button type="button" class="link-underline" style="color:var(--danger)" data-close-after="pdp-backdrop" data-report-seller="${esc(p.sellerId)}" data-rs-name="${esc(pSellerName)}" data-rs-user="${esc(p.sellerUsername || '')}" data-rs-pid="${esc(p.id)}" data-rs-pname="${esc(p.name)}" data-rs-src="product-page">Report seller</button></div>` : ''}
         <div class="pdp-price tabular">${money(p.price)}</div>
         ${p.description ? `<p class="pdp-desc">${esc(p.description)}</p>` : ''}
         ${(p.specs || []).filter(s => s && s.label && s.value).length ? `<div class="pdp-specs"><h3>Specifications</h3><dl>${p.specs.filter(s => s && s.label && s.value).map(s => `<div class="sr"><dt>${esc(s.label)}</dt><dd class="tabular">${esc(s.value)}</dd></div>`).join('')}</dl></div>` : ''}
@@ -1535,7 +1701,7 @@ function openProductModal(id) {
           <button type="button" class="btn btn-primary btn-block" data-add="${esc(p.id)}" data-close-after="pdp-backdrop" ${(!inStock || left === 0) ? 'disabled' : ''}>${!inStock ? 'Sold out' : left === 0 ? 'Max available in bag' : 'Add to bag'}</button>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(productPageUrl(p))}" data-copy-lbl="Product link copied">Copy product link</button>
-            <button type="button" class="btn btn-outline btn-sm" data-open-page-p="${esc(pKey)}" data-close-after="pdp-backdrop">Open product page</button>
+            <button type="button" class="btn btn-outline btn-sm" data-open-page-p="${esc(pKey)}" data-close-after="pdp-backdrop">Reviews &amp; details</button>
           </div>
         </div>
         <p style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)">Quality checked before dispatch · Delivery: <strong style="color:var(--ink)">${effFee === 0 ? 'Free' : money(effFee)}</strong> · Pay on delivery</p>
@@ -1752,6 +1918,30 @@ document.addEventListener('click', async e => {
     return;
   }
 
+  const repBtn = e.target.closest('[data-report-seller]');
+  if (repBtn) {
+    if (repBtn.dataset.closeAfter) hideBack(repBtn.dataset.closeAfter);
+    openReportSellerDlg({
+      sellerId: repBtn.dataset.reportSeller,
+      sellerName: repBtn.dataset.rsName || 'Seller',
+      sellerUsername: repBtn.dataset.rsUser || '',
+      productId: repBtn.dataset.rsPid || '',
+      productName: repBtn.dataset.rsPname || '',
+      source: repBtn.dataset.rsSrc || 'seller-page',
+    });
+    return;
+  }
+
+  const revStar = e.target.closest('[data-rev-star]');
+  if (revStar) {
+    reviewDraft.rating = Math.max(1, Math.min(5, Number(revStar.dataset.revStar || 5)));
+    document.querySelectorAll('#rev-star-picker .star-pick-btn').forEach(b => {
+      b.classList.toggle('on', Number(b.dataset.revStar) <= reviewDraft.rating);
+    });
+    const txt = $('#rev-star-txt'); if (txt) txt.textContent = `${reviewDraft.rating}/5`;
+    return;
+  }
+
   const trackShortcut = e.target.closest('[data-track-id]');
   if (trackShortcut) {
     hideBack('bag-backdrop');
@@ -1826,6 +2016,15 @@ $('#store-search-form')?.addEventListener('submit', e => {
   const sq = raw.toLowerCase();
   const sqSlug = slugUser(raw);
   const storeMap = new Map();
+  sellerDirectory.forEach(entry => {
+    if (!entry || entry.active === false) return;
+    storeMap.set(entry.sellerId, {
+      sellerId: entry.sellerId,
+      displayName: String(entry.storeName || entry.displayName || entry.username || 'Seller').trim(),
+      username: entry.username || '',
+      storeKey: (entry.storeSlug && entry.storeSlug.trim()) || slugProduct(entry.storeName || '') || (entry.usernameKey && entry.usernameKey.trim()) || slugUser(entry.username || '') || entry.sellerId,
+    });
+  });
   products.filter(isProdLive).forEach(p => {
     if (!p.sellerId || storeMap.has(p.sellerId)) return;
     storeMap.set(p.sellerId, {
@@ -1871,6 +2070,76 @@ $('#btn-reset-filters').addEventListener('click', () => { activeCat = ''; search
 $('#track-form').addEventListener('submit', e => { e.preventDefault(); lookupOrder($('#track-input').value); });
 
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'product-review-form') {
+    e.preventDefault();
+    const form = e.target;
+    const pid = form.dataset.pid || '';
+    const sid = form.dataset.sid || '';
+    const fd = new FormData(form);
+    const authorName = String(fd.get('authorName') || '').trim().slice(0, 60);
+    const comment = String(fd.get('comment') || '').trim().slice(0, 600);
+    reviewDraft.authorName = authorName;
+    reviewDraft.comment = comment;
+    if (!authorName) { reviewDraft.err = 'Please enter your name.'; reviewDraft.msg = ''; renderStorefront(); return; }
+    if (!comment) { reviewDraft.err = 'Please write a short review comment.'; reviewDraft.msg = ''; renderStorefront(); return; }
+    reviewDraft.busy = true; reviewDraft.err = ''; reviewDraft.msg = '';
+    renderStorefront();
+    try {
+      const payload = {
+        productId: pid,
+        ...(sid ? { sellerId: sid } : {}),
+        authorName,
+        rating: Math.max(1, Math.min(5, Math.round(reviewDraft.rating || 5))),
+        comment,
+        createdAt: new Date().toISOString(),
+      };
+      const ref = await F.addDoc(F.collection(db, 'productReviews'), payload);
+      reviews.unshift({ ...payload, id: ref.id });
+      reviewDraft = { rating: 5, authorName, comment: '', err: '', msg: 'Thank you! Your review has been posted.', busy: false };
+    } catch {
+      reviewDraft.busy = false;
+      reviewDraft.err = 'Could not submit your review. Please check your connection and try again.';
+    }
+    renderStorefront();
+    return;
+  }
+  if (e.target.id === 'report-seller-form') {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const reason = String(fd.get('reason') || SELLER_REPORT_REASONS[0]).trim().slice(0, 120);
+    const details = String(fd.get('details') || '').trim().slice(0, 1000);
+    const reporterName = String(fd.get('reporterName') || '').trim().slice(0, 80);
+    const reporterContact = String(fd.get('reporterContact') || '').trim().slice(0, 60);
+    reportDraft.reason = reason;
+    reportDraft.details = details;
+    reportDraft.reporterName = reporterName;
+    reportDraft.reporterContact = reporterContact;
+    if (!details) { reportDraft.err = 'Please describe why you are reporting this seller.'; renderReportDlg(); return; }
+    reportDraft.busy = true; reportDraft.err = ''; renderReportDlg();
+    try {
+      const payload = {
+        sellerId: reportDraft.sellerId,
+        sellerName: reportDraft.sellerName,
+        ...(reportDraft.sellerUsername ? { sellerUsername: reportDraft.sellerUsername } : {}),
+        ...(reportDraft.productId ? { productId: reportDraft.productId } : {}),
+        ...(reportDraft.productName ? { productName: reportDraft.productName } : {}),
+        source: reportDraft.source,
+        reason,
+        details,
+        ...(reporterName ? { reporterName } : {}),
+        ...(reporterContact ? { reporterContact } : {}),
+        status: 'open',
+        createdAt: new Date().toISOString(),
+      };
+      await F.addDoc(F.collection(db, 'sellerReports'), payload);
+      reportDraft.busy = false; reportDraft.ok = true;
+    } catch {
+      reportDraft.busy = false;
+      reportDraft.err = 'Could not submit report right now. Check your connection and try again.';
+    }
+    renderReportDlg();
+    return;
+  }
   if (e.target.id !== 'checkout-form') return;
   e.preventDefault();
   const btn = $('#btn-place-order'); if (btn) { btn.disabled = true; btn.textContent = 'Placing order…'; }
@@ -1926,7 +2195,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (dlgCatPopOpen) { dlgCatPopOpen = false; updateDlgCatPopUI(); return; }
     if (dlgOrderStatusOpen) { dlgOrderStatusOpen = false; updateDlgStatusUI(); return; }
-    ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop', 'seller-dlg-backdrop'].forEach(hideBack);
+    ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop', 'seller-dlg-backdrop', 'report-dlg-backdrop'].forEach(hideBack);
     $('#mobile-nav').hidden = true;
     if (storeCatOpen || storeSortOpen) { storeCatOpen = false; storeSortOpen = false; updateStorePopUI(); }
     if (adminMenuOpen) { adminMenuOpen = false; if (location.hash.toLowerCase() === '#admin') renderAdmin(); }
@@ -1974,10 +2243,11 @@ async function loadAdminData(opts = {}) {
     listCol('orders', forceServer).then(d => adminOrders = d).catch(() => adminErrors.push('Could not load orders.')),
     listCol('products', forceServer).then(d => adminProducts = d).catch(() => adminErrors.push('Could not load products.')),
     getDocSmart(F.doc(db, 'settings', 'shop'), forceServer).then(s => adminSettings = s.data() || {}).catch(() => adminErrors.push('Could not load settings.')),
-    listCol('sellers', forceServer).then(d => adminSellers = d.sort((a, b) => (a.username || '').localeCompare(b.username || ''))).catch(() => {}),
+    listCol('sellers', forceServer).then(d => { adminSellers = d.sort((a, b) => (a.username || '').localeCompare(b.username || '')); void backfillSellerDirectory(adminSellers); }).catch(() => {}),
     listCol('stockLogs', forceServer).then(d => adminStockLogs = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
     listCol('settlements', forceServer).then(d => adminSettlements = d.sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt))).catch(() => {}),
-    listCol('messages', forceServer).then(d => adminMessages = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {})
+    listCol('messages', forceServer).then(d => adminMessages = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
+    listCol('sellerReports', forceServer).then(d => adminSellerReports = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {})
   ]);
   adminRefreshing = false;
   if (adminProducts.length) { products = adminProducts; renderStorefront(); }
@@ -2041,20 +2311,59 @@ async function syncSellerStoreNameToProducts(sellerId, cleanStoreName) {
   }
 }
 
+async function syncSellerDirectoryEntry(s) {
+  if (!s || !s.id) return;
+  const cleanStoreName = String(s.storeName || '').trim().slice(0, 60);
+  const storeSlug = cleanStoreName ? slugProduct(cleanStoreName) : '';
+  const entry = {
+    sellerId: s.id,
+    displayName: cleanStoreName || s.username || 'Seller',
+    username: s.username || '',
+    usernameKey: s.usernameKey || slugUser(s.username || ''),
+    active: Boolean(s.active),
+    updatedAt: new Date().toISOString(),
+  };
+  if (cleanStoreName) { entry.storeName = cleanStoreName; entry.storeSlug = storeSlug; }
+  await F.setDoc(F.doc(db, 'sellerDirectory', s.id), entry).catch(() => {});
+  const idx = sellerDirectory.findIndex(x => x.sellerId === s.id);
+  if (idx >= 0) sellerDirectory[idx] = entry;
+  else sellerDirectory.push(entry);
+}
+
+async function backfillSellerDirectory(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  try {
+    const existing = await listCol('sellerDirectory').catch(() => []);
+    const byId = new Map(existing.map(x => [x.sellerId || x.id, x]));
+    for (const s of list) {
+      const cleanStore = String(s.storeName || '').trim();
+      const cur = byId.get(s.id);
+      if (!cur || cur.active !== Boolean(s.active) || cur.username !== s.username || String(cur.storeName || '') !== cleanStore) {
+        await syncSellerDirectoryEntry(s);
+      }
+    }
+    if (existing.length) sellerDirectory = existing.map(x => ({ ...x, sellerId: x.sellerId || x.id }));
+  } catch {}
+}
+
 async function resolveActiveSeller(uid) {
   const acctSnap = await F.getDoc(F.doc(db, 'sellerAccounts', uid));
   if (acctSnap.exists()) {
     const acct = acctSnap.data();
-    if (!acct || !acct.active || !acct.sellerId) return null;
+    if (!acct || acct.deleted || !acct.active || !acct.sellerId) return null;
     const sSnap = await F.getDoc(F.doc(db, 'sellers', acct.sellerId));
     if (!sSnap.exists()) return null;
     const s = { ...sSnap.data(), id: sSnap.id };
-    return s.active ? s : null;
+    if (s.deleted || !s.active) return null;
+    void syncSellerDirectoryEntry(s);
+    return s;
   }
   const direct = await F.getDoc(F.doc(db, 'sellers', uid));
   if (!direct.exists()) return null;
   const s = { ...direct.data(), id: direct.id };
-  return s.active ? s : null;
+  if (s.deleted || !s.active) return null;
+  void syncSellerDirectoryEntry(s);
+  return s;
 }
 
 let sellerUnsubs = [];
@@ -2228,6 +2537,7 @@ function renderAdmin(loginErr = '') {
   }
   const unreadAdminMsgs = adminMessages.filter(m => !m.readByAdmin).length;
   const pendingProds = adminProducts.filter(p => prodApprovalStatus(p) === 'pending');
+  const openSellerReports = adminSellerReports.filter(r => (r.status || 'open') === 'open');
 
   let body = '';
   if (adminTab === 'Overview') {
@@ -2285,7 +2595,7 @@ function renderAdmin(loginErr = '') {
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:180px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Approved · Hidden' : 'Approved · Shown'}</span>`;
         return `<tr${ap === 'pending' ? ' style="background:#fffbeb4d"' : ''}>
-          <td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:3px"><span class="video-chip-inline" style="margin-left:0">▶ Video</span><button type="button" class="btn btn-danger-outline btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-adm-del-vid="${esc(p.id)}">Delete video</button></div>` : ''}</div></div></td>
+          <td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:3px"><button type="button" class="video-chip-inline" style="margin-left:0" data-view-prod-vid="${esc(p.id)}" title="Watch product video">▶ Video</button><button type="button" class="btn btn-danger-outline btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-adm-del-vid="${esc(p.id)}">Delete video</button></div>` : ''}</div></div></td>
           <td>${isSP ? `<span class="badge badge-teal">${esc(p.sellerUsername || 'Seller')}</span>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">Stock by ${esc(p.lastStockBy)}${p.lastStockDelta !== undefined ? ` (${p.lastStockDelta >= 0 ? '+' : ''}${p.lastStockDelta})` : ''}</div>` : ''}` : `<span style="font-size:12px;color:var(--muted)">Admin</span>`}</td>
           <td>${esc(p.category || '—')}</td>
           <td class="num tabular" style="white-space:nowrap">${pOn ? `<div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2"><span class="price-old" style="font-size:11px">${money(p.price)}</span><span class="price-promo">${money(effP)}</span>${pLeft ? `<span class="promo-countdown" style="font-size:10px" data-promo-end="${esc(p.promoEndsAt)}">${esc(pLeft)}</span>` : ''}</div>` : money(p.price)}</td>
@@ -2317,7 +2627,7 @@ function renderAdmin(loginErr = '') {
         const st = sStats.bySeller[s.id] || { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
         const delText = s.deliveryFee === undefined || s.deliveryFee === null ? '<span style="color:var(--muted)">Default</span>' : Number(s.deliveryFee) === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(s.deliveryFee);
         return `<tr>
-          <td><strong>${esc(sellerDisplayNameOf(s))}</strong>${s.storeName ? `<div style="font-size:11px;color:var(--muted)">@${esc(s.username)}</div>` : ''}<div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button><button type="button" style="border:0;background:none;padding:0;color:var(--ink-2);font-size:11px;font-weight:600;cursor:pointer" data-qr-title="${esc(sellerDisplayNameOf(s) + ' on NEENA Shop')}" data-qr-url="${esc(sellerPageUrl(s))}">QR &amp; Share</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></td>
+          <td><strong>${esc(sellerDisplayNameOf(s))}</strong>${s.storeName ? `<div style="font-size:11px;color:var(--muted)">@${esc(s.username)}</div>` : ''}${s.selfRegistered ? `<span class="badge badge-muted" style="margin-top:3px;font-size:10px">Self-signup</span>` : ''}<div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button><button type="button" style="border:0;background:none;padding:0;color:var(--ink-2);font-size:11px;font-weight:600;cursor:pointer" data-qr-title="${esc(sellerDisplayNameOf(s) + ' on NEENA Shop')}" data-qr-url="${esc(sellerPageUrl(s))}">QR &amp; Share</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></td>
           <td><span style="font-size:12px;font-weight:600;color:${s.active ? 'var(--ok)' : 'var(--muted)'}"><span class="status-dot" style="background:${s.active ? '#10b981' : '#94a3b8'}"></span>${s.active ? 'Active' : 'Suspended'}</span></td>
           <td class="num tabular"><button type="button" data-adm-share-dlg="${esc(s.id)}" title="Change admin share % for this seller" style="border:0;background:none;padding:2px 6px;border-radius:4px;font-weight:600;color:var(--ink-2);cursor:pointer">${esc(s.commissionRate ?? defaultCommRate())}% ✎</button></td>
           <td class="num tabular" style="font-size:12px;white-space:nowrap">${delText}</td>
@@ -2335,6 +2645,46 @@ function renderAdmin(loginErr = '') {
         </tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:24px"><p>No sellers yet. Click <strong>+ Add seller</strong> to create a seller account.</p></div>`}
+    <div style="margin-bottom:24px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <h2 style="font-size:16px">Customer reports against sellers</h2>
+          ${openSellerReports.length ? `<span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">${openSellerReports.length} open</span>` : ''}
+        </div>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn btn-sm ${reportFilter === 'open' ? 'btn-primary' : 'btn-outline'}" data-rep-filter="open">Open (${openSellerReports.length})</button>
+          <button type="button" class="btn btn-sm ${reportFilter === 'all' ? 'btn-primary' : 'btn-outline'}" data-rep-filter="all">All (${adminSellerReports.length})</button>
+        </div>
+      </div>
+      ${(() => {
+        const shownReps = reportFilter === 'open' ? openSellerReports : adminSellerReports;
+        if (!shownReps.length) return `<div class="empty-state" style="margin-top:0;padding:28px"><p>${reportFilter === 'open' ? 'No open seller reports right now.' : 'No customer reports against sellers yet.'}</p></div>`;
+        return `<div style="display:grid;gap:10px">${shownReps.map(rep => {
+          const rStatus = rep.status || 'open';
+          const linked = adminSellers.find(x => x.id === rep.sellerId);
+          return `<div class="rep-card" style="${rStatus === 'open' ? 'border-color:#fecdd3;background:#fff1f229' : ''}">
+            <div style="min-width:0;flex:1">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px">
+                <strong>${esc(rep.sellerName)}</strong>
+                ${rep.sellerUsername && rep.sellerUsername !== rep.sellerName ? `<span style="font-size:12px;color:var(--muted)">@${esc(rep.sellerUsername)}</span>` : ''}
+                <span class="badge ${rStatus === 'open' ? 'badge-amber' : rStatus === 'reviewed' ? 'badge-ok' : 'badge-muted'}" style="${rStatus === 'open' ? 'background:#ffe4e6;color:#be123c;border-color:#fecdd3' : ''}">${rStatus === 'open' ? 'Open' : rStatus === 'reviewed' ? 'Reviewed' : 'Dismissed'}</span>
+                <span class="badge badge-muted">${rep.source === 'product-page' ? 'Product page' : 'Seller store'}</span>
+                ${rep.productName ? `<span style="font-size:11px;color:var(--muted)">· ${esc(rep.productName)}</span>` : ''}
+              </div>
+              <div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:2px">${esc(rep.reason)}</div>
+              <p style="font-size:13px;color:var(--ink-2);line-height:1.45;white-space:pre-wrap">${esc(rep.details)}</p>
+              <div style="font-size:11px;color:var(--muted);margin-top:6px" class="tabular">${readableDate(rep.createdAt)}${rep.reporterName ? ` · Reported by ${esc(rep.reporterName)}` : ''}${rep.reporterContact ? ` (${esc(rep.reporterContact)})` : ''}</div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start">
+              ${rStatus !== 'reviewed' ? `<button type="button" class="btn btn-outline btn-sm" data-rep-status="${esc(rep.id)}|reviewed">Mark reviewed</button>` : `<button type="button" class="btn btn-outline btn-sm" data-rep-status="${esc(rep.id)}|open">Reopen</button>`}
+              ${rStatus !== 'dismissed' ? `<button type="button" class="btn btn-outline btn-sm" data-rep-status="${esc(rep.id)}|dismissed">Dismiss</button>` : ''}
+              ${linked && linked.active ? `<button type="button" class="btn btn-outline btn-sm" style="border-color:#fde68a;color:#92400e;background:#fffbeb" data-rep-suspend="${esc(linked.id)}|${esc(rep.id)}">Suspend seller</button>` : ''}
+              <button type="button" class="btn btn-danger-outline btn-sm" data-rep-del="${esc(rep.id)}">Delete</button>
+            </div>
+          </div>`;
+        }).join('')}</div>`;
+      })()}
+    </div>
     <div class="two-col">
       <div><h2 style="font-size:16px;margin-bottom:10px">Stock activity log</h2>
         ${adminStockLogs.length ? `<div class="table-wrap"><table><thead><tr><th>By</th><th>Product</th><th class="num">Delta</th><th class="num">Date</th></tr></thead><tbody>${adminStockLogs.slice(0, 20).map(l => `<tr><td style="font-size:12px;font-weight:600;color:${l.actorRole === 'seller' ? '#115e59' : 'var(--muted)'}">${esc(l.actorName)}</td><td><strong>${esc(l.productName)}</strong>${l.note ? `<div style="font-size:11px;color:var(--muted)">${esc(l.note)}</div>` : ''}</td><td class="num tabular" style="white-space:nowrap"><span style="font-weight:700;color:${l.delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${l.delta >= 0 ? '+' : ''}${l.delta}</span> <span style="font-size:11px;color:var(--muted)">(${esc(l.newStock)})</span></td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(l.createdAt)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock updates appear here.</p></div>`}
@@ -2446,7 +2796,7 @@ function renderAdmin(loginErr = '') {
         <button type="button" class="icon-close" data-adm-menu-close aria-label="Close menu">×</button>
       </div>
       <nav class="admin-nav">
-        ${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : t === 'Products' && pendingProds.length ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${pendingProds.length}</small>` : t === 'Sellers' && sStats.totalUnpaidShare > 0 ? `<small class="tabular" style="font-size:11px;color:${t === adminTab ? '#fcd34d' : '#b45309'}">${money(sStats.totalUnpaidShare)}</small>` : t === 'Messages' && unreadAdminMsgs > 0 ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${unreadAdminMsgs}</small>` : ''}</button>`).join('')}
+        ${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : t === 'Products' && pendingProds.length ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${pendingProds.length}</small>` : t === 'Sellers' && openSellerReports.length ? `<small class="tabular" style="color:${t === adminTab ? '#fda4af' : '#be123c'}">${openSellerReports.length} report${openSellerReports.length === 1 ? '' : 's'}</small>` : t === 'Sellers' && sStats.totalUnpaidShare > 0 ? `<small class="tabular" style="font-size:11px;color:${t === adminTab ? '#fcd34d' : '#b45309'}">${money(sStats.totalUnpaidShare)}</small>` : t === 'Messages' && unreadAdminMsgs > 0 ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${unreadAdminMsgs}</small>` : ''}</button>`).join('')}
         <div class="admin-nav-sep"></div>
         <button type="button" data-adm-signout style="color:var(--danger)"><span>Sign out</span></button>
       </nav>
@@ -2462,7 +2812,7 @@ function renderAdmin(loginErr = '') {
     <div class="admin-main">
       <header class="admin-topbar no-print">
         <div class="admin-topbar-l">
-          <button type="button" class="adm-burger" data-adm-menu-open aria-label="Open admin menu" aria-expanded="${adminMenuOpen}">☰${(pending.length || pendingProds.length || unreadAdminMsgs) ? '<span class="adm-burger-dot" aria-hidden="true"></span>' : ''}</button>
+          <button type="button" class="adm-burger" data-adm-menu-open aria-label="Open admin menu" aria-expanded="${adminMenuOpen}">☰${(pending.length || pendingProds.length || unreadAdminMsgs || openSellerReports.length) ? '<span class="adm-burger-dot" aria-hidden="true"></span>' : ''}</button>
           <span class="wordmark" style="font-size:15px"><svg class="brand-mark" width="24" height="24" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-ah" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-ah)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-ah)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span>
           <span style="color:#cbd5e1">/</span>
           <h1 style="font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${adminTab}</h1>
@@ -3169,6 +3519,23 @@ function openImgPreviewDlg(p, mode = 'admin') {
   showBack('admin-dlg-backdrop');
 }
 
+function openVidPreviewDlg(p, mode = 'admin') {
+  if (!p) return;
+  const src = String(p.videoUrl || '').trim();
+  const hasVid = validVid(src);
+  const delAttr = mode === 'seller' ? `data-sel-del-vid="${esc(p.id)}"` : `data-adm-del-vid="${esc(p.id)}"`;
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>${esc(p.name)}</h2><small style="color:var(--muted)">${esc(p.category || 'Uncategorized')} · ${money(p.price)}${(p.sellerStoreName || p.sellerUsername) ? ` · ${esc(p.sellerStoreName || p.sellerUsername)}` : ''}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <div class="modal-body" style="background:#020617;text-align:center;padding:16px">
+      ${hasVid ? `<video src="${esc(src)}" controls autoplay playsinline style="width:100%;max-height:60vh;border-radius:6px;background:#000;display:block;margin:0 auto"></video>` : `<div style="padding:36px 12px;color:#cbd5e1;font-size:13px">No product video attached yet. Edit this product to upload a video or paste a direct HTTPS video link.</div>`}
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--border);background:#fff">
+      <button type="button" class="btn btn-outline btn-sm" style="margin-right:auto" data-edit-from-pv="${esc(p.id)}" data-mode="${esc(mode)}">Edit product</button>
+      ${hasVid ? `<button type="button" class="btn btn-danger-outline btn-sm" data-del-vid-from-pv="${esc(p.id)}" data-mode="${esc(mode)}">Delete video</button>` : ''}
+      <button type="button" class="btn btn-primary btn-sm" data-close="admin-dlg-backdrop">Close</button>
+    </div>`;
+  showBack('admin-dlg-backdrop');
+}
+
 function shrinkFile(file) {
   return new Promise((res, rej) => {
     const img = new Image(), r = new FileReader();
@@ -3196,6 +3563,8 @@ function shrinkFile(file) {
 $('#admin-view').addEventListener('click', async e => {
   const pvBtn = e.target.closest('[data-view-prod-img]');
   if (pvBtn) { const p = adminProducts.find(x => x.id === pvBtn.dataset.viewProdImg); if (p) openImgPreviewDlg(p, 'admin'); return; }
+  const pvvBtn = e.target.closest('[data-view-prod-vid]');
+  if (pvvBtn) { const p = adminProducts.find(x => x.id === pvvBtn.dataset.viewProdVid); if (p) openVidPreviewDlg(p, 'admin'); return; }
   if (e.target.closest('[data-adm-menu-open]')) { adminMenuOpen = true; renderAdmin(); return; }
   if (e.target.closest('[data-adm-menu-close]')) { adminMenuOpen = false; renderAdmin(); return; }
   if (e.target.closest('#ao-status-btn')) { oStatusOpen = !oStatusOpen; updateStatusFilterUI(); return; }
@@ -3264,20 +3633,61 @@ $('#admin-view').addEventListener('click', async e => {
     adminMessages = adminMessages.filter(m => m.id !== mdBtn.dataset.admMsgDel);
     adminFlash = 'Message deleted.'; renderAdmin(); return;
   }
+  const repF = e.target.closest('[data-rep-filter]');
+  if (repF) { reportFilter = repF.dataset.repFilter || 'open'; renderAdmin(); return; }
+  const repSt = e.target.closest('[data-rep-status]');
+  if (repSt) {
+    const [rid, nextSt] = repSt.dataset.repStatus.split('|');
+    const now = new Date().toISOString();
+    const patch = nextSt === 'open' ? { status: 'open', reviewedAt: F.deleteField() } : { status: nextSt, reviewedAt: now };
+    await F.updateDoc(F.doc(db, 'sellerReports', rid), patch).catch(() => {});
+    const rep = adminSellerReports.find(x => x.id === rid);
+    if (rep) { rep.status = nextSt; if (nextSt === 'open') delete rep.reviewedAt; else rep.reviewedAt = now; }
+    adminFlash = nextSt === 'reviewed' ? 'Report marked as reviewed.' : nextSt === 'dismissed' ? 'Report dismissed.' : 'Report reopened.';
+    renderAdmin(); return;
+  }
+  const repSusp = e.target.closest('[data-rep-suspend]');
+  if (repSusp) {
+    const [sid, rid] = repSusp.dataset.repSuspend.split('|');
+    const s = adminSellers.find(x => x.id === sid);
+    const now = new Date().toISOString();
+    if (s && s.active) {
+      await F.updateDoc(F.doc(db, 'sellers', s.id), { active: false, updatedAt: now });
+      if (s.authUid) await F.setDoc(F.doc(db, 'sellerAccounts', s.authUid), { sellerId: s.id, active: false });
+      await F.setDoc(F.doc(db, 'sellerLookups', s.usernameKey), { authEmail: s.authEmail, active: false, username: s.username, sellerId: s.id });
+      const pk = normalizePhoneKey(s.phone || s.phoneKey);
+      if (pk) await F.setDoc(F.doc(db, 'sellerPhoneLookups', pk), { phone: s.phone || pk, phoneKey: pk, sellerId: s.id, active: false }).catch(() => {});
+      s.active = false; void syncSellerDirectoryEntry(s);
+    }
+    await F.updateDoc(F.doc(db, 'sellerReports', rid), { status: 'reviewed', reviewedAt: now }).catch(() => {});
+    const rep = adminSellerReports.find(x => x.id === rid);
+    if (rep) { rep.status = 'reviewed'; rep.reviewedAt = now; }
+    adminFlash = s ? `Seller "${s.username}" suspended and report marked reviewed.` : 'Report marked reviewed.';
+    renderAdmin(); return;
+  }
+  const repDel = e.target.closest('[data-rep-del]');
+  if (repDel) {
+    const rid = repDel.dataset.repDel;
+    await F.deleteDoc(F.doc(db, 'sellerReports', rid)).catch(() => {});
+    adminSellerReports = adminSellerReports.filter(x => x.id !== rid);
+    adminFlash = 'Seller report deleted.'; renderAdmin(); return;
+  }
   const stgBtn = e.target.closest('[data-adm-seller-toggle]');
   if (stgBtn) {
     const s = adminSellers.find(x => x.id === stgBtn.dataset.admSellerToggle); if (!s) return;
     const next = !s.active;
     await F.updateDoc(F.doc(db, 'sellers', s.id), { active: next, updatedAt: new Date().toISOString() });
     if (s.authUid) await F.setDoc(F.doc(db, 'sellerAccounts', s.authUid), { sellerId: s.id, active: next });
-    await F.setDoc(F.doc(db, 'sellerLookups', s.usernameKey), { authEmail: s.authEmail, active: next, username: s.username });
-    s.active = next; adminFlash = next ? `Seller "${s.username}" reactivated.` : `Seller "${s.username}" suspended.`; renderAdmin(); return;
+    await F.setDoc(F.doc(db, 'sellerLookups', s.usernameKey), { authEmail: s.authEmail, active: next, username: s.username, sellerId: s.id });
+    const pk = normalizePhoneKey(s.phone || s.phoneKey);
+    if (pk) await F.setDoc(F.doc(db, 'sellerPhoneLookups', pk), { phone: s.phone || pk, phoneKey: pk, sellerId: s.id, active: next }).catch(() => {});
+    s.active = next; void syncSellerDirectoryEntry(s); adminFlash = next ? `Seller "${s.username}" reactivated.` : `Seller "${s.username}" suspended.`; renderAdmin(); return;
   }
   const sdlBtn = e.target.closest('[data-adm-seller-del]');
   if (sdlBtn) {
     const s = adminSellers.find(x => x.id === sdlBtn.dataset.admSellerDel); if (!s) return;
     $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Delete this seller?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
-      <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px"><strong>${esc(s.username)}</strong> will lose access to #seller. Their past orders and products remain stored.</p>
+      <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px"><strong>${esc(s.username)}</strong> will lose access to #seller and will not be allowed to re-register with the same phone number or username.</p>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-adm-seller-del-ok="${esc(s.id)}">Delete seller</button></div></div>`;
     showBack('admin-dlg-backdrop'); return;
   }
@@ -3486,13 +3896,29 @@ $('#admin-dlg').addEventListener('click', async e => {
   if (sDelOk) {
     const s = adminSellers.find(x => x.id === sDelOk.dataset.admSellerDelOk);
     if (s) {
-      if (s.authUid) await F.setDoc(F.doc(db, 'sellerAccounts', s.authUid), { sellerId: s.id, active: false }).catch(() => {});
-      await F.deleteDoc(F.doc(db, 'sellerLookups', s.usernameKey)).catch(() => {});
+      const now = new Date().toISOString();
+      if (s.authUid) await F.setDoc(F.doc(db, 'sellerAccounts', s.authUid), { sellerId: s.id, active: false, deleted: true }).catch(() => {});
+      if (s.usernameKey) await F.setDoc(F.doc(db, 'sellerLookups', s.usernameKey), { authEmail: s.authEmail || '', active: false, deleted: true, username: s.username, sellerId: s.id, blockedAt: now }).catch(() => {});
+      const pk = normalizePhoneKey(s.phone || s.phoneKey);
+      if (pk) await F.setDoc(F.doc(db, 'sellerPhoneLookups', pk), { phone: s.phone || pk, phoneKey: pk, sellerId: s.id, active: false, deleted: true, blockedAt: now }).catch(() => {});
+      await F.deleteDoc(F.doc(db, 'sellerDirectory', s.id)).catch(() => {});
       await F.deleteDoc(F.doc(db, 'sellers', s.id));
+      sellerDirectory = sellerDirectory.filter(x => x.sellerId !== s.id);
       adminSellers = adminSellers.filter(x => x.id !== s.id);
-      adminFlash = `Seller "${s.username}" removed.`;
+      adminFlash = `Seller "${s.username}" deleted and blocked from reusing the same details.`;
     }
     hideBack('admin-dlg-backdrop'); renderAdmin(); return;
+  }
+  const delFromPv = e.target.closest('[data-del-vid-from-pv]');
+  if (delFromPv) {
+    const pid = delFromPv.dataset.delVidFromPv;
+    const mode = delFromPv.dataset.mode === 'seller' ? 'seller' : 'admin';
+    const pool = mode === 'seller' ? sellerProducts : adminProducts;
+    const p = pool.find(x => x.id === pid); if (!p) return;
+    $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Delete product video?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+      <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px">The attached video for <strong>${esc(p.name)}</strong> will be permanently removed. The product itself will stay in the shop.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-del-vid-ok="${esc(p.id)}" data-mode="${mode}">Delete video</button></div></div>`;
+    showBack('admin-dlg-backdrop'); return;
   }
   const vidOk = e.target.closest('[data-del-vid-ok]');
   if (vidOk) {
@@ -3905,6 +4331,7 @@ document.addEventListener('submit', async e => {
       const rawRate = String(d.commissionRate ?? '').trim();
       const rate = rawRate !== '' && isFinite(Number(rawRate)) ? Math.max(0, Math.min(100, Math.round(Number(rawRate) * 100) / 100)) : defaultCommRate();
       const phone = String(d.phone || '').trim();
+      const newPhoneKey = normalizePhoneKey(phone);
       const trimmedFee = String(d.deliveryFee ?? '').trim();
       const deliveryFee = trimmedFee !== '' && isFinite(Number(trimmedFee)) ? Math.max(0, Math.round(Number(trimmedFee) * 100) / 100) : null;
       const newPass = String(d.password || '');
@@ -3914,7 +4341,19 @@ document.addEventListener('submit', async e => {
         const s = adminSellers.find(x => x.id === id); if (!s) throw new Error('Seller not found.');
         if (usernameKey !== s.usernameKey) {
           const taken = await F.getDoc(F.doc(db, 'sellerLookups', usernameKey));
-          if (taken.exists()) throw new Error(`Username "${username}" is already taken.`);
+          if (taken.exists()) {
+            if (taken.data()?.deleted) throw new Error(`Username "${username}" belongs to a removed seller and cannot be reused.`);
+            throw new Error(`Username "${username}" is already taken.`);
+          }
+        }
+        const oldPhoneKey = normalizePhoneKey(s.phone || s.phoneKey);
+        if (newPhoneKey && newPhoneKey !== oldPhoneKey) {
+          const pTaken = await F.getDoc(F.doc(db, 'sellerPhoneLookups', newPhoneKey));
+          if (pTaken.exists()) {
+            const pData = pTaken.data() || {};
+            if (pData.deleted) throw new Error('This phone number belongs to a removed seller and cannot be reused.');
+            if (pData.sellerId !== s.id) throw new Error('Another seller account already uses this phone number.');
+          }
         }
         let authUid = s.authUid, authEmail = s.authEmail;
         const active = 'active' in d;
@@ -3930,10 +4369,13 @@ document.addEventListener('submit', async e => {
           await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: s.id, active });
         }
         if (usernameKey !== s.usernameKey) await F.deleteDoc(F.doc(db, 'sellerLookups', s.usernameKey)).catch(() => {});
-        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active, username });
+        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active, username, sellerId: s.id });
+        if (oldPhoneKey && oldPhoneKey !== newPhoneKey) await F.deleteDoc(F.doc(db, 'sellerPhoneLookups', oldPhoneKey)).catch(() => {});
+        if (newPhoneKey) await F.setDoc(F.doc(db, 'sellerPhoneLookups', newPhoneKey), { phone, phoneKey: newPhoneKey, sellerId: s.id, active });
         const upd = { username, usernameKey, authUid, authEmail, phone, commissionRate: rate, deliveryFee, active, updatedAt: now };
         const storePatch = cleanStoreName ? { storeName: cleanStoreName, storeSlug: nextStoreSlug } : { storeName: F.deleteField(), storeSlug: F.deleteField() };
-        await F.updateDoc(F.doc(db, 'sellers', s.id), { ...upd, ...storePatch });
+        const phonePatch = newPhoneKey ? { phoneKey: newPhoneKey } : { phoneKey: F.deleteField() };
+        await F.updateDoc(F.doc(db, 'sellers', s.id), { ...upd, ...storePatch, ...phonePatch });
         const delChanged = (s.deliveryFee ?? null) !== (deliveryFee ?? null);
         const storeChanged = (s.storeName || '') !== cleanStoreName;
         if (username !== s.username || rate !== s.commissionRate || delChanged || storeChanged) {
@@ -3961,12 +4403,24 @@ document.addEventListener('submit', async e => {
           products = [...adminProducts]; renderStorefront();
         }
         Object.assign(s, upd);
+        if (newPhoneKey) s.phoneKey = newPhoneKey; else delete s.phoneKey;
         if (cleanStoreName) { s.storeName = cleanStoreName; s.storeSlug = nextStoreSlug; } else { delete s.storeName; delete s.storeSlug; }
+        await syncSellerDirectoryEntry(s);
         adminFlash = newPass ? `Seller "${username}" updated with a new password.` : `Seller "${username}" updated.`;
       } else {
         if (newPass.length < 6) throw new Error('Password must be at least 6 characters.');
         const taken = await F.getDoc(F.doc(db, 'sellerLookups', usernameKey));
-        if (taken.exists()) throw new Error(`Username "${username}" is already taken.`);
+        if (taken.exists()) {
+          if (taken.data()?.deleted) throw new Error(`Username "${username}" belongs to a removed seller and cannot be reused.`);
+          throw new Error(`Username "${username}" is already taken.`);
+        }
+        if (newPhoneKey) {
+          const pTaken = await F.getDoc(F.doc(db, 'sellerPhoneLookups', newPhoneKey));
+          if (pTaken.exists()) {
+            if (pTaken.data()?.deleted) throw new Error('This phone number belongs to a removed seller and cannot be reused.');
+            throw new Error('A seller with this phone number already exists.');
+          }
+        }
         let authEmail = makeSellerEmail(usernameKey, false), cred;
         try { cred = await U.createUserWithEmailAndPassword(provAuth, authEmail, newPass); }
         catch (er) {
@@ -3974,13 +4428,16 @@ document.addEventListener('submit', async e => {
           else throw er;
         }
         const authUid = cred.user.uid;
-        const data = { username, usernameKey, authUid, authEmail, phone, commissionRate: rate, deliveryFee, active: true, createdAt: now, updatedAt: now, ...(cleanStoreName ? { storeName: cleanStoreName, storeSlug: nextStoreSlug } : {}) };
+        const data = { username, usernameKey, authUid, authEmail, phone, ...(newPhoneKey ? { phoneKey: newPhoneKey } : {}), commissionRate: rate, deliveryFee, active: true, createdAt: now, updatedAt: now, ...(cleanStoreName ? { storeName: cleanStoreName, storeSlug: nextStoreSlug } : {}) };
         await F.setDoc(F.doc(db, 'sellers', authUid), data);
         await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: authUid, active: true });
-        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active: true, username });
+        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active: true, username, sellerId: authUid });
+        if (newPhoneKey) await F.setDoc(F.doc(db, 'sellerPhoneLookups', newPhoneKey), { phone, phoneKey: newPhoneKey, sellerId: authUid, active: true });
         await U.signOut(provAuth).catch(() => {});
-        adminSellers.push({ ...data, id: authUid });
+        const created = { ...data, id: authUid };
+        adminSellers.push(created);
         adminSellers.sort((a, b) => a.username.localeCompare(b.username));
+        await syncSellerDirectoryEntry(created);
         adminFlash = `Seller "${username}" added. They can sign in at #seller.`;
       }
       hideBack('admin-dlg-backdrop'); renderAdmin();
@@ -4175,6 +4632,7 @@ document.addEventListener('submit', async e => {
       const lk = await F.getDoc(F.doc(db, 'sellerLookups', key)).catch(() => null);
       if (lk && lk.exists()) {
         const ld = lk.data();
+        if (ld.deleted) throw new Error('This seller account has been removed by the admin.');
         if (ld.active === false) throw new Error('This seller account has been suspended by the admin.');
         if (typeof ld.username === 'string' && ld.username.trim() && ld.username.trim() !== sLoginUser) {
           throw new Error('Incorrect username or password.');
@@ -4198,9 +4656,108 @@ document.addEventListener('submit', async e => {
         ? 'Network error. Check your connection and try again.'
         : code === 'auth/too-many-requests'
         ? 'Too many failed attempts. Please wait a moment and try again.'
-        : err?.message === 'This seller account has been suspended by the admin.' || err?.message === 'This account is not an active seller account.'
+        : err?.message === 'This seller account has been removed by the admin.' || err?.message === 'This seller account has been suspended by the admin.' || err?.message === 'This account is not an active seller account.'
         ? err.message
         : 'Incorrect username or password.';
+      renderSeller(msg);
+    }
+  }
+  if (e.target.id === 'seller-signup-form') {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    sRegStoreName = String(d.storeName || '').trim().slice(0, 60);
+    sRegPhone = String(d.phone || '').trim();
+    sLoginUser = String(d.username || '').trim();
+    sLoginPass = String(d.password || '');
+    sLoginBusy = true;
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Creating account…'; }
+    try {
+      const phoneKey = normalizePhoneKey(sRegPhone);
+      if (!phoneKey || phoneKey.length < 9 || phoneKey.length > 15) {
+        throw new Error('Enter a valid phone number (e.g. 0241234567).');
+      }
+      const key = slugUser(sLoginUser);
+      if (!sLoginUser || key.length < 2) throw new Error('Username must have at least 2 letters or numbers.');
+      if (!sRegStoreName || sRegStoreName.length < 2) throw new Error('Enter your store name (at least 2 characters).');
+      if (!sLoginPass || sLoginPass.length < 6) throw new Error('Password must be at least 6 characters.');
+
+      const lookupRef = F.doc(db, 'sellerLookups', key);
+      const lkSnap = await F.getDoc(lookupRef);
+      if (lkSnap.exists()) {
+        if (lkSnap.data()?.deleted) throw new Error('This username belongs to a removed seller and cannot be used to create an account.');
+        throw new Error(`Username "${sLoginUser}" is already taken.`);
+      }
+      const phoneLookupRef = F.doc(db, 'sellerPhoneLookups', phoneKey);
+      const pkSnap = await F.getDoc(phoneLookupRef);
+      if (pkSnap.exists()) {
+        if (pkSnap.data()?.deleted) throw new Error('This phone number belongs to a removed seller and cannot be used to create an account.');
+        throw new Error('An account with this phone number already exists.');
+      }
+
+      const settSnap = await F.getDoc(F.doc(db, 'settings', 'shop')).catch(() => null);
+      if (settSnap && settSnap.exists() && settSnap.data()) {
+        settings = { ...settings, ...settSnap.data() };
+      }
+      const commRate = defaultCommRate();
+
+      let authEmail = makeSellerEmail(key, false), cred;
+      try { cred = await U.createUserWithEmailAndPassword(auth, authEmail, sLoginPass); }
+      catch (er) {
+        if (er && er.code === 'auth/email-already-in-use') { authEmail = makeSellerEmail(key, true); cred = await U.createUserWithEmailAndPassword(auth, authEmail, sLoginPass); }
+        else throw er;
+      }
+
+      const uid = cred.user.uid;
+      const now = new Date().toISOString();
+      const storeSlug = slugProduct(sRegStoreName);
+      const sellerData = {
+        username: sLoginUser,
+        usernameKey: key,
+        storeName: sRegStoreName,
+        ...(storeSlug ? { storeSlug } : {}),
+        authUid: uid,
+        authEmail,
+        phone: sRegPhone,
+        phoneKey,
+        commissionRate: commRate,
+        deliveryFee: null,
+        active: true,
+        selfRegistered: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      let madeUserLookup = false, madePhoneLookup = false;
+      try {
+        await F.setDoc(lookupRef, { authEmail, active: true, username: sLoginUser, sellerId: uid });
+        madeUserLookup = true;
+        await F.setDoc(phoneLookupRef, { phone: sRegPhone, phoneKey, sellerId: uid, active: true });
+        madePhoneLookup = true;
+        await F.setDoc(F.doc(db, 'sellers', uid), sellerData);
+        await F.setDoc(F.doc(db, 'sellerAccounts', uid), { sellerId: uid, active: true });
+        const created = { ...sellerData, id: uid };
+        await syncSellerDirectoryEntry(created);
+        activeSeller = created; verifiedSellerId = uid; sLoginPass = ''; sLoginBusy = false;
+        startSellerListeners(uid);
+        renderSeller();
+        await loadSellerData(created);
+      } catch (writeErr) {
+        if (madePhoneLookup) await F.deleteDoc(phoneLookupRef).catch(() => {});
+        if (madeUserLookup) await F.deleteDoc(lookupRef).catch(() => {});
+        await cred.user.delete().catch(() => {});
+        await U.signOut(auth).catch(() => {});
+        throw writeErr;
+      }
+    } catch (err) {
+      sLoginBusy = false;
+      const code = err?.code || '';
+      const msg = code === 'auth/network-request-failed'
+        ? 'Network error. Check your connection and try again.'
+        : code === 'auth/too-many-requests'
+        ? 'Too many attempts. Please wait a moment and try again.'
+        : code === 'permission-denied' || String(err?.message || '').toLowerCase().includes('insufficient permissions')
+        ? 'Could not register account. That phone number or username may already be registered or blocked.'
+        : (err?.message || 'Could not create your seller account.');
       renderSeller(msg);
     }
   }
@@ -4229,6 +4786,7 @@ document.addEventListener('submit', async e => {
       await syncSellerStoreNameToProducts(activeSeller.id, cleanStoreName);
       if (cleanStoreName) { activeSeller.storeName = cleanStoreName; activeSeller.storeSlug = nextStoreSlug; }
       else { delete activeSeller.storeName; delete activeSeller.storeSlug; }
+      await syncSellerDirectoryEntry(activeSeller);
       sellerProducts.forEach(p => { if (cleanStoreName) p.sellerStoreName = cleanStoreName; else delete p.sellerStoreName; });
       products.forEach(p => { if (p.sellerId === activeSeller.id) { if (cleanStoreName) p.sellerStoreName = cleanStoreName; else delete p.sellerStoreName; } });
       sellerFlash = cleanStoreName ? `Store name updated to "${cleanStoreName}". Customers can now search for it.` : 'Store name reset to your seller username.';
@@ -4282,17 +4840,28 @@ function renderSeller(loginErr = '') {
   const root = $('#seller-view');
   if (!authReady) { root.innerHTML = `<div class="admin-login-wrap"><div style="font-size:14px;color:var(--muted)">Checking seller session…</div></div>`; return; }
   if (!activeSeller) {
+    const isUp = sAuthMode === 'signup';
     root.innerHTML = `<div class="admin-login-wrap"><div class="admin-login-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"><span class="wordmark"><svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#0f172a"/><path d="M25 19a7 7 0 0 1 14 0" stroke="#2dd4bf" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="#2dd4bf" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span><span style="font-size:12px;color:var(--muted)">Seller portal</span></div>
-      <h1 style="font-size:22px;margin-bottom:6px">Seller sign-in</h1>
-      <p style="font-size:13px;color:var(--muted);margin-bottom:18px">Sign in with your seller username and password.</p>
+      <div class="auth-tabs" role="tablist" aria-label="Seller authentication mode">
+        <button type="button" role="tab" aria-selected="${!isUp}" class="auth-tab ${!isUp ? 'active' : ''}" data-sel-auth-mode="signin">Sign in</button>
+        <button type="button" role="tab" aria-selected="${isUp}" class="auth-tab ${isUp ? 'active' : ''}" data-sel-auth-mode="signup">Create account</button>
+      </div>
+      <h1 style="font-size:22px;margin-bottom:6px">${isUp ? 'Create a seller account' : 'Seller sign-in'}</h1>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:18px">${isUp ? 'Enter your store name, phone number, username, and password to start selling.' : 'Sign in with your seller username and password.'}</p>
       ${loginErr ? `<div class="alert alert-err">${esc(loginErr)}</div>` : ''}
-      <form id="seller-login-form">
+      ${isUp ? `<form id="seller-signup-form">
+        <div class="field"><label>Store name</label><input class="input" name="storeName" required minlength="2" maxlength="60" value="${esc(sRegStoreName)}" placeholder="e.g. Ama Fresh Market"></div>
+        <div class="field"><label>Phone number</label><input class="input tabular" name="phone" type="tel" required autocomplete="tel" value="${esc(sRegPhone)}" placeholder="0240000000"></div>
+        <div class="field"><label>Username</label><input class="input" name="username" required minlength="2" maxlength="32" autocomplete="username" value="${esc(sLoginUser)}" placeholder="e.g. ama_store"></div>
+        <div class="field"><label>Password (min 6 characters)</label><input class="input" name="password" type="password" required minlength="6" autocomplete="new-password" value="${esc(sLoginPass)}" placeholder="At least 6 characters"></div>
+        <button type="submit" class="btn btn-primary btn-block" ${sLoginBusy ? 'disabled' : ''}>${sLoginBusy ? 'Creating account…' : 'Create seller account'}</button>
+      </form>` : `<form id="seller-login-form">
         <div class="field"><label>Username</label><input class="input" name="username" required autocomplete="username" value="${esc(sLoginUser)}" placeholder="Your seller username"></div>
         <div class="field"><label>Password</label><input class="input" name="password" type="password" required autocomplete="current-password" value="${esc(sLoginPass)}" placeholder="••••••••"></div>
         <button type="submit" class="btn btn-primary btn-block" ${sLoginBusy ? 'disabled' : ''}>${sLoginBusy ? 'Please wait…' : 'Sign in'}</button>
-      </form>
-      <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><a href="#top" style="font-weight:600;color:var(--ink-2)">← Back to shop</a><span>Seller accounts only</span></div>
+      </form>`}
+      <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><a href="#top" style="font-weight:600;color:var(--ink-2)">← Back to shop</a><span>${isUp ? 'One account per phone &amp; username' : 'For NEENA Shop sellers'}</span></div>
     </div></div>`;
     return;
   }
@@ -4371,7 +4940,7 @@ function renderSeller(loginErr = '') {
           : ap === 'rejected'
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:170px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Hidden by you' : 'Approved · Shown'}</span>`;
-        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:3px"><span class="video-chip-inline" style="margin-left:0">▶ Video</span><button type="button" class="btn btn-danger-outline btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-sel-del-vid="${esc(p.id)}">Delete video</button></div>` : ''}${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${pOn ? `<div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2"><span class="price-old" style="font-size:11px">${money(p.price)}</span><span class="price-promo">${money(effP)}</span>${pLeft ? `<span class="promo-countdown" style="font-size:10px" data-promo-end="${esc(p.promoEndsAt)}">${esc(pLeft)}</span>` : ''}</div>` : money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL / QR</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
+        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:3px"><button type="button" class="video-chip-inline" style="margin-left:0" data-view-prod-vid="${esc(p.id)}" title="Watch product video">▶ Video</button><button type="button" class="btn btn-danger-outline btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-sel-del-vid="${esc(p.id)}">Delete video</button></div>` : ''}${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${pOn ? `<div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2"><span class="price-old" style="font-size:11px">${money(p.price)}</span><span class="price-promo">${money(effP)}</span>${pLeft ? `<span class="promo-countdown" style="font-size:10px" data-promo-end="${esc(p.promoEndsAt)}">${esc(pLeft)}</span>` : ''}</div>` : money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL / QR</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
   } else if (sellerTab === 'Messages') {
@@ -4404,7 +4973,7 @@ function renderSeller(loginErr = '') {
     ${unsettledOrders.length ? `<div class="table-wrap" style="margin-bottom:20px"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Gross</th><th class="num">Admin due</th><th class="num">Your net</th></tr></thead><tbody>${unsettledOrders.map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}</td><td>${esc(o.customer?.name || '—')}</td><td class="num tabular">${money(m.gross)}</td><td class="num tabular" style="color:#b45309;font-weight:700">${money(m.adminShare)}</td><td class="num tabular" style="color:#0f766e">${money(m.sellerNet)}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:20px;padding:24px"><p>No unpaid admin share balance right now.</p></div>`}
     <h2 style="font-size:15px;margin-bottom:8px">Settlement history</h2>
     ${sellerSettlements.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th class="num">Amount settled</th><th>Orders</th><th>Note</th></tr></thead><tbody>${sellerSettlements.map(r => `<tr><td class="tabular">${readableDate(r.settledAt)}</td><td class="num tabular" style="color:var(--ok);font-weight:700">${money(r.amount)}</td><td>${(r.orderIds || []).length}</td><td>${esc(r.note || '—')}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>No settled payments yet.</p></div>`}`;
-  } else if (sellerTab === 'Delivery fee') {
+  } else if (sellerTab === 'Settings') {
     const defFee = feeNum(), curFee = s.deliveryFee !== undefined && s.deliveryFee !== null ? Number(s.deliveryFee) : defFee;
     const pubName = sellerDisplayNameOf(s);
     body = `<div style="display:grid;gap:18px;max-width:480px">
@@ -4473,8 +5042,12 @@ function openSellerOrderDlg(o) {
 }
 
 $('#seller-view').addEventListener('click', async e => {
+  const authModeBtn = e.target.closest('[data-sel-auth-mode]');
+  if (authModeBtn && !sLoginBusy) { sAuthMode = authModeBtn.dataset.selAuthMode === 'signup' ? 'signup' : 'signin'; renderSeller(''); return; }
   const pvBtn = e.target.closest('[data-view-prod-img]');
   if (pvBtn) { const p = sellerProducts.find(x => x.id === pvBtn.dataset.viewProdImg); if (p) openImgPreviewDlg(p, 'seller'); return; }
+  const pvvBtn = e.target.closest('[data-view-prod-vid]');
+  if (pvvBtn) { const p = sellerProducts.find(x => x.id === pvvBtn.dataset.viewProdVid); if (p) openVidPreviewDlg(p, 'seller'); return; }
   if (e.target.closest('[data-sel-menu-open]')) { sellerMenuOpen = true; renderSeller(); return; }
   if (e.target.closest('[data-sel-menu-close]')) { sellerMenuOpen = false; renderSeller(); return; }
   if (e.target.closest('#so-status-btn')) { sOStatusOpen = !sOStatusOpen; updateSellerStatusFilterUI(); return; }
@@ -4495,6 +5068,7 @@ $('#seller-view').addEventListener('click', async e => {
       await F.updateDoc(F.doc(db, 'sellers', activeSeller.id), { storeName: F.deleteField(), storeSlug: F.deleteField(), updatedAt: new Date().toISOString() });
       await syncSellerStoreNameToProducts(activeSeller.id, '');
       delete activeSeller.storeName; delete activeSeller.storeSlug;
+      await syncSellerDirectoryEntry(activeSeller);
       sellerProducts.forEach(p => { delete p.sellerStoreName; });
       products.forEach(p => { if (p.sellerId === activeSeller.id) delete p.sellerStoreName; });
       sellerFlash = 'Store name reset to your seller username.';
@@ -4533,8 +5107,13 @@ $('#seller-view').addEventListener('click', async e => {
 
 $('#seller-view').addEventListener('input', e => {
   const { id, name, value } = e.target;
-  if (name === 'username' && e.target.closest('#seller-login-form')) { sLoginUser = value; return; }
-  if (name === 'password' && e.target.closest('#seller-login-form')) { sLoginPass = value; return; }
+  if (e.target.closest('#seller-login-form') || e.target.closest('#seller-signup-form')) {
+    if (name === 'username') sLoginUser = value;
+    if (name === 'password') sLoginPass = value;
+    if (name === 'phone') sRegPhone = value;
+    if (name === 'storeName') sRegStoreName = value;
+    return;
+  }
   if (name === 'body' && e.target.closest('#seller-reply-form')) { sellerReplyBody = value; return; }
   if (id === 'so-search') { sOSearch = value; renderSeller(); }
   if (id === 'sp-search') { sPSearch = value; renderSeller(); }
@@ -4653,9 +5232,11 @@ async function loadStoreCatalog(force = false) {
   clearCatalogRetry();
   catalogLoading = true;
   try {
-    const [prodRes, settRes] = await Promise.allSettled([
+    const [prodRes, settRes, dirRes, revRes] = await Promise.allSettled([
       listCol('products'),
       F.getDoc(F.doc(db, 'settings', 'shop')),
+      listCol('sellerDirectory').catch(() => []),
+      listCol('productReviews').catch(() => []),
     ]);
 
     const productsOk = prodRes.status === 'fulfilled';
@@ -4664,6 +5245,12 @@ async function loadStoreCatalog(force = false) {
     catalogLoaded = true;
     if (productsOk && Array.isArray(prodRes.value) && prodRes.value.length) {
       products = prodRes.value;
+    }
+    if (dirRes.status === 'fulfilled' && Array.isArray(dirRes.value)) {
+      sellerDirectory = dirRes.value.map(x => ({ ...x, sellerId: x.sellerId || x.id }));
+    }
+    if (revRes.status === 'fulfilled' && Array.isArray(revRes.value)) {
+      reviews = revRes.value.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }
     if (settingsOk && settRes.value && settRes.value.data()) {
       settings = { ...settings, ...settRes.value.data() };
