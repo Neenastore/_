@@ -12869,6 +12869,203 @@ var GHANA_REGIONS = [
 	"Bono East",
 	"Ahafo"
 ];
+var GHANA_REGION_CITIES = {
+	"Greater Accra": [
+		"Accra",
+		"East Legon",
+		"Tema",
+		"Madina",
+		"Spintex",
+		"Osu",
+		"Dansoman",
+		"Airport Residential",
+		"Adenta",
+		"Ashaiman",
+		"Kasoa",
+		"Legon",
+		"Lapaz",
+		"Kaneshie",
+		"Teshie",
+		"Nungua",
+		"Sakumono",
+		"Weija",
+		"Achimota",
+		"Dome",
+		"Haatso",
+		"Kwabenya",
+		"Cantonments",
+		"Labone",
+		"Pokuase",
+		"Amasaman"
+	],
+	Ashanti: [
+		"Kumasi",
+		"Obuasi",
+		"Ejisu",
+		"Mampong",
+		"Konongo",
+		"Bekwai",
+		"Adum",
+		"Ahodwo",
+		"Bantama",
+		"Asokwa",
+		"Suame",
+		"Tafo",
+		"Santasi",
+		"Abuakwa",
+		"Agogo",
+		"Offinso",
+		"Juaben",
+		"Nkawie"
+	],
+	Western: [
+		"Takoradi",
+		"Sekondi",
+		"Tarkwa",
+		"Axim",
+		"Effia",
+		"Anaji",
+		"Prestea",
+		"Bogoso",
+		"Elubo",
+		"Shama",
+		"Agona Nkwanta",
+		"Dixcove"
+	],
+	"Western North": [
+		"Sefwi Wiawso",
+		"Bibiani",
+		"Enchi",
+		"Juaboso",
+		"Bodi",
+		"Akontombra",
+		"Asawinso"
+	],
+	Central: [
+		"Cape Coast",
+		"Kasoa",
+		"Winneba",
+		"Mankessim",
+		"Swedru",
+		"Elmina",
+		"Saltpond",
+		"Dunkwa-on-Offin",
+		"Assin Fosu",
+		"Apam",
+		"Twifo Praso",
+		"Buduburam"
+	],
+	Eastern: [
+		"Koforidua",
+		"Nkawkaw",
+		"Nsawam",
+		"Suhum",
+		"Akim Oda",
+		"Somanya",
+		"Aburi",
+		"Akropong",
+		"Kade",
+		"Asamankese",
+		"Mpraeso",
+		"Begoro",
+		"Akwatia",
+		"Odumase Krobo"
+	],
+	Volta: [
+		"Ho",
+		"Hohoe",
+		"Keta",
+		"Aflao",
+		"Kpando",
+		"Sogakope",
+		"Akatsi",
+		"Anloga",
+		"Dzodze",
+		"Peki",
+		"Adidome"
+	],
+	Oti: [
+		"Dambai",
+		"Nkwanta",
+		"Jasikan",
+		"Kadjebi",
+		"Krachi",
+		"Kpassa",
+		"Chinderi"
+	],
+	Northern: [
+		"Tamale",
+		"Yendi",
+		"Savelugu",
+		"Bimbilla",
+		"Tolon",
+		"Karaga",
+		"Gushegu",
+		"Saboba",
+		"Zabzugu",
+		"Kpandai"
+	],
+	Savannah: [
+		"Damongo",
+		"Bole",
+		"Salaga",
+		"Buipe",
+		"Sawla",
+		"Daboya"
+	],
+	"North East": [
+		"Nalerigu",
+		"Walewale",
+		"Gambaga",
+		"Bunkpurugu",
+		"Chereponi"
+	],
+	"Upper East": [
+		"Bolgatanga",
+		"Bawku",
+		"Navrongo",
+		"Zebilla",
+		"Paga",
+		"Bongo",
+		"Sandema",
+		"Tongo"
+	],
+	"Upper West": [
+		"Wa",
+		"Lawra",
+		"Tumu",
+		"Jirapa",
+		"Nandom",
+		"Nadowli",
+		"Gwollu"
+	],
+	Bono: [
+		"Sunyani",
+		"Berekum",
+		"Dormaa Ahenkro",
+		"Wenchi",
+		"Sampa",
+		"Bechem",
+		"Nsoatre"
+	],
+	"Bono East": [
+		"Techiman",
+		"Kintampo",
+		"Atebubu",
+		"Nkoranza",
+		"Yeji",
+		"Prang"
+	],
+	Ahafo: [
+		"Goaso",
+		"Bechem",
+		"Duayaw Nkwanta",
+		"Kenyasi",
+		"Hwidiem",
+		"Mim",
+		"Kukuom"
+	]
+};
 var MOMO_NETWORKS = [
 	"MTN",
 	"Telecel (Vodafone)",
@@ -13648,33 +13845,233 @@ function getStatusStyles(status) {
 		};
 	}
 }
+// src/components/InAppSelect.tsx
+function InAppSelect({ id, value, options, onChange, title = "Select option", subtitle, placeholder = "Choose…", disabled = false, searchable, searchPlaceholder = "Search options…", className = "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900", ariaLabel }) {
+	const [open, setOpen] = import_react.useState(false);
+	const [query, setQuery] = import_react.useState("");
+	const selectedOption = import_react.useMemo(() => options.find((opt) => opt.value === value), [options, value]);
+	const showSearch = searchable ?? options.length > 6;
+	const filtered = import_react.useMemo(() => {
+		const q = query.trim().toLowerCase();
+		if (!q) return options;
+		return options.filter((opt) => opt.label.toLowerCase().includes(q) || opt.description && opt.description.toLowerCase().includes(q));
+	}, [options, query]);
+	import_react.useEffect(() => {
+		if (!open) return;
+		const onKeyDown = (e) => {
+			if (e.key === "Escape") {
+				e.stopPropagation();
+				setOpen(false);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [open]);
+	const handleOpen = () => {
+		if (disabled) return;
+		setQuery("");
+		setOpen(true);
+	};
+	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+		id,
+		type: "button",
+		disabled,
+		"aria-haspopup": "dialog",
+		"aria-expanded": open,
+		"aria-label": ariaLabel,
+		onClick: handleOpen,
+		className: `inline-flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-700 hover:bg-slate-50 ${className}`,
+		children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+			className: `truncate ${selectedOption ? "text-inherit" : "text-slate-400"}`,
+			children: selectedOption ? selectedOption.label : placeholder
+		}), /* @__PURE__ */ import_jsx_runtime.jsx(ChevronDown, { className: `h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}` })]
+	}), open && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+		className: "fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]",
+		role: "dialog",
+		"aria-modal": "true",
+		"aria-label": title,
+		onClick: (e) => {
+			e.stopPropagation();
+			setOpen(false);
+		},
+		children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+			className: "flex w-full max-w-sm max-h-[82vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl",
+			onClick: (e) => e.stopPropagation(),
+			children: [
+				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "flex items-center gap-2 min-w-0",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "button",
+							onClick: () => setOpen(false),
+							"aria-label": "Back",
+							className: "inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(ArrowLeft, { className: "h-3.5 w-3.5" }), "Back"]
+						}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "min-w-0",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", {
+								className: "text-sm font-bold text-slate-900 truncate",
+								children: title
+							}), subtitle && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+								className: "text-[11px] text-slate-500 truncate",
+								children: subtitle
+							})]
+						})]
+					}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+						type: "button",
+						onClick: () => setOpen(false),
+						"aria-label": "Close",
+						className: "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer",
+						children: /* @__PURE__ */ import_jsx_runtime.jsx(X$1, { className: "h-4 w-4" })
+					})]
+				}),
+				showSearch && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+					className: "border-b border-slate-200 bg-slate-50 p-3",
+					children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "relative",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(Search, { className: "pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+							type: "text",
+							autoFocus: true,
+							value: query,
+							onChange: (e) => setQuery(e.target.value),
+							placeholder: searchPlaceholder,
+							className: "h-9 w-full rounded-md border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400"
+						})]
+					})
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+					className: "flex-1 overflow-y-auto py-1.5",
+					role: "listbox",
+					"aria-label": title,
+					children: filtered.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+						className: "px-4 py-6 text-center text-xs text-slate-500",
+						children: "No matching options found."
+					}) : filtered.map((opt) => {
+						const active = opt.value === value;
+						return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "button",
+							role: "option",
+							"aria-selected": active,
+							onClick: () => {
+								onChange(opt.value);
+								setOpen(false);
+							},
+							className: `flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors cursor-pointer ${active ? "bg-teal-50/80 font-semibold text-teal-950" : "text-slate-800 hover:bg-slate-50"}`,
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+								className: `flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${active ? "bg-teal-700 text-white" : "text-transparent"}`,
+								children: /* @__PURE__ */ import_jsx_runtime.jsx(Check, { className: "h-3 w-3" })
+							}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "min-w-0 flex-1",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("p", {
+									className: "truncate",
+									children: opt.label
+								}), opt.description && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+									className: "truncate text-[11px] font-normal text-slate-500",
+									children: opt.description
+								})]
+							})]
+						}, opt.value);
+					})
+				})
+			]
+		})
+	})] });
+}
 // src/components/DeliveryLocationsEditor.tsx
 function DeliveryLocationsEditor({ zones, onChange, compact = false, helperText }) {
 	const [regionInput, setRegionInput] = import_react.useState(GHANA_REGIONS[0]);
-	const [citiesInput, setCitiesInput] = import_react.useState("");
-	const handleAddZone = () => {
-		const cleanRegion = regionInput.trim();
+	const [selectedCities, setSelectedCities] = import_react.useState([]);
+	const [citiesModalOpen, setCitiesModalOpen] = import_react.useState(false);
+	const [citySearch, setCitySearch] = import_react.useState("");
+	const [customCityInput, setCustomCityInput] = import_react.useState("");
+	const regionOptions = import_react.useMemo(() => GHANA_REGIONS.map((r) => ({
+		value: r,
+		label: r
+	})), []);
+	const availableCities = import_react.useMemo(() => {
+		const base = GHANA_REGION_CITIES[regionInput] || [];
+		const seen = new Set(base.map((c) => c.toLowerCase()));
+		const combined = [...base];
+		for (const c of selectedCities) if (!seen.has(c.toLowerCase())) {
+			seen.add(c.toLowerCase());
+			combined.push(c);
+		}
+		return combined;
+	}, [regionInput, selectedCities]);
+	const filteredCities = import_react.useMemo(() => {
+		const q = citySearch.trim().toLowerCase();
+		if (!q) return availableCities;
+		return availableCities.filter((c) => c.toLowerCase().includes(q));
+	}, [availableCities, citySearch]);
+	import_react.useEffect(() => {
+		if (!citiesModalOpen) return;
+		const onKeyDown = (e) => {
+			if (e.key === "Escape") {
+				e.stopPropagation();
+				setCitiesModalOpen(false);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [citiesModalOpen]);
+	const handleSelectRegion = (nextRegion) => {
+		setRegionInput(nextRegion);
+		const existing = zones.find((z) => z.region.toLowerCase() === nextRegion.toLowerCase());
+		setSelectedCities(existing?.cities ? [...existing.cities] : []);
+	};
+	const toggleCity = (city) => {
+		setSelectedCities((prev) => {
+			if (prev.some((c) => c.toLowerCase() === city.toLowerCase())) return prev.filter((c) => c.toLowerCase() !== city.toLowerCase());
+			return [...prev, city];
+		});
+	};
+	const handleAddCustomCity = () => {
+		const parsed = parseCitiesInput(customCityInput);
+		if (parsed.length === 0) return;
+		setSelectedCities((prev) => {
+			const next = [...prev];
+			const seen = new Set(next.map((c) => c.toLowerCase()));
+			for (const c of parsed) if (!seen.has(c.toLowerCase())) {
+				seen.add(c.toLowerCase());
+				next.push(c);
+			}
+			return next;
+		});
+		setCustomCityInput("");
+	};
+	const applyZone = (targetRegion, citiesList) => {
+		const cleanRegion = targetRegion.trim();
 		if (!cleanRegion) return;
-		const parsedCities = parseCitiesInput(citiesInput);
+		const cleanCities = Array.from(new Set(citiesList.map((c) => c.trim()).filter(Boolean)));
 		const existingIdx = zones.findIndex((z) => z.region.toLowerCase() === cleanRegion.toLowerCase());
 		if (existingIdx >= 0) {
-			const existing = zones[existingIdx];
-			const merged = Array.from(/* @__PURE__ */ new Set([...existing.cities || [], ...parsedCities]));
 			const next = [...zones];
 			next[existingIdx] = {
-				region: existing.region,
-				cities: merged
+				region: zones[existingIdx].region,
+				cities: cleanCities
 			};
 			onChange(next);
 		} else onChange([...zones, {
 			region: cleanRegion,
-			cities: parsedCities
+			cities: cleanCities
 		}]);
-		setCitiesInput("");
+	};
+	const handleAddZone = () => {
+		applyZone(regionInput, selectedCities);
+		setSelectedCities([]);
+	};
+	const handleEditZoneCities = (zone) => {
+		setRegionInput(zone.region);
+		setSelectedCities([...zone.cities || []]);
+		setCitySearch("");
+		setCustomCityInput("");
+		setCitiesModalOpen(true);
 	};
 	const handleRemoveZone = (region) => {
 		onChange(zones.filter((z) => z.region !== region));
 	};
+	const citiesButtonLabel = selectedCities.length === 0 ? "All towns & cities (tap to pick)" : `${selectedCities.length} ${selectedCities.length === 1 ? "city" : "cities"}: ${selectedCities.slice(0, 2).join(", ")}${selectedCities.length > 2 ? ` +${selectedCities.length - 2}` : ""}`;
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: compact ? "space-y-2.5" : "space-y-3",
 		children: [
@@ -13687,37 +14084,36 @@ function DeliveryLocationsEditor({ zones, onChange, compact = false, helperText 
 							className: "sr-only",
 							htmlFor: "delivery-zone-region",
 							children: "Region"
-						}), /* @__PURE__ */ import_jsx_runtime.jsx("select", {
+						}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 							id: "delivery-zone-region",
 							value: regionInput,
-							onChange: (e) => setRegionInput(e.target.value),
-							className: "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900",
-							children: GHANA_REGIONS.map((region) => /* @__PURE__ */ import_jsx_runtime.jsx("option", {
-								value: region,
-								children: region
-							}, region))
+							options: regionOptions,
+							onChange: handleSelectRegion,
+							title: "Select delivery region",
+							subtitle: "Choose a Ghana region",
+							searchable: true,
+							searchPlaceholder: "Search Ghana regions…",
+							ariaLabel: "Select region",
+							className: "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
 						})]
 					}),
-					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					/* @__PURE__ */ import_jsx_runtime.jsx("div", {
 						className: "sm:col-span-5",
-						children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
-							className: "sr-only",
-							htmlFor: "delivery-zone-cities",
-							children: "Towns or cities"
-						}), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
-							id: "delivery-zone-cities",
-							type: "text",
-							value: citiesInput,
-							onChange: (e) => setCitiesInput(e.target.value),
-							onKeyDown: (e) => {
-								if (e.key === "Enter") {
-									e.preventDefault();
-									handleAddZone();
-								}
+						children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "button",
+							onClick: () => {
+								setCitySearch("");
+								setCustomCityInput("");
+								setCitiesModalOpen(true);
 							},
-							placeholder: "Towns/cities (comma-separated, optional)",
-							className: "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400"
-						})]
+							"aria-haspopup": "dialog",
+							"aria-expanded": citiesModalOpen,
+							className: "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-left hover:bg-slate-50 cursor-pointer",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+								className: `truncate ${selectedCities.length > 0 ? "font-medium text-slate-900" : "text-slate-500"}`,
+								children: citiesButtonLabel
+							}), /* @__PURE__ */ import_jsx_runtime.jsx(ChevronDown, { className: "h-3.5 w-3.5 shrink-0 text-slate-400" })]
+						})
 					}),
 					/* @__PURE__ */ import_jsx_runtime.jsx("div", {
 						className: "sm:col-span-2",
@@ -13732,9 +14128,9 @@ function DeliveryLocationsEditor({ zones, onChange, compact = false, helperText 
 			}),
 			zones.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
 				className: "rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-[11px] text-slate-500",
-				children: "No delivery regions added yet. Leave cities blank to cover an entire region, or list specific towns/cities (e.g. East Legon, Tema, Madina)."
+				children: "No delivery regions added yet. Tap a region and pick towns/cities (or leave all towns selected to cover an entire region), then tap Add."
 			}) : /* @__PURE__ */ import_jsx_runtime.jsx("ul", {
-				className: "space-y-1.5 max-h-40 overflow-y-auto pr-0.5",
+				className: "space-y-1.5 max-h-44 overflow-y-auto pr-0.5",
 				children: zones.map((zone) => /* @__PURE__ */ import_jsx_runtime.jsxs("li", {
 					className: "flex items-start justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs",
 					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
@@ -13749,18 +14145,166 @@ function DeliveryLocationsEditor({ zones, onChange, compact = false, helperText 
 								children: zone.cities && zone.cities.length > 0 ? zone.cities.join(", ") : "All towns & cities"
 							})]
 						})]
-					}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-						type: "button",
-						onClick: () => handleRemoveZone(zone.region),
-						"aria-label": `Remove ${zone.region}`,
-						className: "text-slate-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer",
-						children: /* @__PURE__ */ import_jsx_runtime.jsx(Trash2, { className: "h-3.5 w-3.5" })
+					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "flex items-center gap-1 shrink-0",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "button",
+							onClick: () => handleEditZoneCities(zone),
+							"aria-label": `Edit cities for ${zone.region}`,
+							title: "Edit towns & cities",
+							className: "inline-flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-1.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pencil, { className: "h-3 w-3" }), "Cities"]
+						}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							type: "button",
+							onClick: () => handleRemoveZone(zone.region),
+							"aria-label": `Remove ${zone.region}`,
+							className: "text-slate-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer",
+							children: /* @__PURE__ */ import_jsx_runtime.jsx(Trash2, { className: "h-3.5 w-3.5" })
+						})]
 					})]
 				}, zone.region))
 			}),
 			helperText && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
 				className: "text-[11px] text-slate-500 leading-relaxed",
 				children: helperText
+			}),
+			citiesModalOpen && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+				className: "fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]",
+				role: "dialog",
+				"aria-modal": "true",
+				"aria-label": `Towns & cities in ${regionInput}`,
+				onClick: (e) => {
+					e.stopPropagation();
+					setCitiesModalOpen(false);
+				},
+				children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "flex w-full max-w-md max-h-[85vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl",
+					onClick: (e) => e.stopPropagation(),
+					children: [
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "flex items-center gap-2 min-w-0",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+									type: "button",
+									onClick: () => setCitiesModalOpen(false),
+									"aria-label": "Back",
+									className: "inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx(ArrowLeft, { className: "h-3.5 w-3.5" }), "Back"]
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h3", {
+										className: "text-sm font-bold text-slate-900 truncate",
+										children: ["Cities & towns — ", regionInput]
+									}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+										className: "text-[11px] text-slate-500 truncate",
+										children: selectedCities.length === 0 ? "Covering all towns & cities in this region" : `${selectedCities.length} selected`
+									})]
+								})]
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+								type: "button",
+								onClick: () => setCitiesModalOpen(false),
+								"aria-label": "Close",
+								className: "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer",
+								children: /* @__PURE__ */ import_jsx_runtime.jsx(X$1, { className: "h-4 w-4" })
+							})]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "border-b border-slate-200 bg-slate-50 p-3 space-y-2",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "relative",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(Search, { className: "pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+									type: "text",
+									value: citySearch,
+									onChange: (e) => setCitySearch(e.target.value),
+									placeholder: `Search towns/cities in ${regionInput}…`,
+									className: "h-9 w-full rounded-md border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400"
+								})]
+							}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+								type: "button",
+								onClick: () => setSelectedCities([]),
+								className: `flex w-full items-center justify-between rounded-md border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${selectedCities.length === 0 ? "border-teal-500 bg-teal-50 text-teal-950" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`,
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
+									"All towns & cities (entire ",
+									regionInput,
+									" region)"
+								] }), selectedCities.length === 0 && /* @__PURE__ */ import_jsx_runtime.jsx(Check, { className: "h-3.5 w-3.5 text-teal-700" })]
+							})]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "flex-1 overflow-y-auto p-3",
+							children: filteredCities.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+								className: "py-4 text-center text-xs text-slate-500",
+								children: [
+									"No listed town matched “",
+									citySearch,
+									"”. Add it below."
+								]
+							}) : /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+								className: "grid grid-cols-2 gap-1.5",
+								children: filteredCities.map((city) => {
+									const checked = selectedCities.some((c) => c.toLowerCase() === city.toLowerCase());
+									return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+										type: "button",
+										onClick: () => toggleCity(city),
+										className: `flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs text-left transition-colors cursor-pointer ${checked ? "border-teal-500 bg-teal-50 font-medium text-teal-950" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"}`,
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+											className: `flex h-4 w-4 shrink-0 items-center justify-center rounded border ${checked ? "border-teal-700 bg-teal-700 text-white" : "border-slate-300 bg-white text-transparent"}`,
+											children: /* @__PURE__ */ import_jsx_runtime.jsx(Check, { className: "h-3 w-3" })
+										}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+											className: "truncate",
+											children: city
+										})]
+									}, city);
+								})
+							})
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "border-t border-slate-200 bg-slate-50 p-3 space-y-2.5",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "flex gap-1.5",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("input", {
+									type: "text",
+									value: customCityInput,
+									onChange: (e) => setCustomCityInput(e.target.value),
+									onKeyDown: (e) => {
+										if (e.key === "Enter") {
+											e.preventDefault();
+											handleAddCustomCity();
+										}
+									},
+									placeholder: "Add custom town/city (comma-separated)",
+									className: "h-9 flex-1 min-w-0 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400"
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+									type: "button",
+									onClick: handleAddCustomCity,
+									className: "h-9 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0",
+									children: "Add town"
+								})]
+							}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "flex items-center justify-between gap-2 pt-1",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+									type: "button",
+									onClick: () => setCitiesModalOpen(false),
+									className: "h-9 rounded-md border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer",
+									children: "Cancel"
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+									type: "button",
+									onClick: () => {
+										applyZone(regionInput, selectedCities);
+										setCitiesModalOpen(false);
+									},
+									className: "h-9 rounded-md bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer",
+									children: [
+										"Save ",
+										regionInput,
+										" coverage"
+									]
+								})]
+							})]
+						})
+					]
+				})
 			})
 		]
 	});
@@ -61165,22 +61709,23 @@ function SendSellerMessageModal({ open, sellers, initialSellerId, onClose, onSen
 					htmlFor: "msg-target",
 					className: "block text-xs font-medium text-slate-700 mb-1",
 					children: "Recipient"
-				}), /* @__PURE__ */ import_jsx_runtime.jsxs("select", {
+				}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 					id: "msg-target",
 					value: targetId,
-					onChange: (e) => setTargetId(e.target.value),
-					className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900",
-					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("option", {
+					onChange: setTargetId,
+					options: [{
 						value: "all",
-						children: [
-							"All active sellers (",
-							activeCount,
-							")"
-						]
-					}), sellers.map((s) => /* @__PURE__ */ import_jsx_runtime.jsxs("option", {
+						label: `All active sellers (${activeCount})`
+					}, ...sellers.map((s) => ({
 						value: s.id,
-						children: [s.username, s.active ? "" : " (suspended)"]
-					}, s.id))]
+						label: `${s.username}${s.active ? "" : " (suspended)"}`,
+						description: s.storeName || void 0
+					}))],
+					title: "Select recipient",
+					subtitle: "Choose a seller or all active sellers",
+					searchable: true,
+					searchPlaceholder: "Search sellers…",
+					className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
 				})] }),
 				/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 					htmlFor: "msg-subject",
@@ -67815,18 +68360,20 @@ function AdminDashboard({ onBackToStore, onCatalogUpdated }) {
 								htmlFor: "debt-type",
 								className: "block text-xs font-medium text-slate-700 mb-1",
 								children: "Debt type"
-							}), /* @__PURE__ */ import_jsx_runtime.jsxs("select", {
+							}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 								id: "debt-type",
 								value: addDebtType,
-								onChange: (e) => setAddDebtType(e.target.value),
-								className: "h-10 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900",
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx("option", {
+								onChange: (val) => setAddDebtType(val),
+								options: [{
 									value: "refund",
-									children: "Refund debt"
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("option", {
+									label: "Refund debt"
+								}, {
 									value: "other",
-									children: "Other debt"
-								})]
+									label: "Other debt"
+								}],
+								title: "Select debt type",
+								searchable: false,
+								className: "h-10 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
 							})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 								htmlFor: "debt-amount",
 								className: "block text-xs font-medium text-slate-700 mb-1",
@@ -70345,14 +70892,18 @@ function SellerDashboard({ onBackToStore, onCatalogUpdated }) {
 										}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 											className: "grid grid-cols-1 sm:grid-cols-3 gap-2",
 											children: [
-												/* @__PURE__ */ import_jsx_runtime.jsx("select", {
+												/* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 													value: regMomoNetwork,
-													onChange: (e) => setRegMomoNetwork(e.target.value),
-													className: "h-9 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900",
-													children: MOMO_NETWORKS.map((net) => /* @__PURE__ */ import_jsx_runtime.jsx("option", {
+													onChange: (val) => setRegMomoNetwork(val),
+													options: MOMO_NETWORKS.map((net) => ({
 														value: net,
-														children: net
-													}, net))
+														label: net
+													})),
+													title: "Mobile Money network",
+													subtitle: "Select payout network",
+													searchable: false,
+													ariaLabel: "Mobile Money network",
+													className: "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
 												}),
 												/* @__PURE__ */ import_jsx_runtime.jsx("input", {
 													type: "tel",
@@ -73169,15 +73720,18 @@ function SellerDashboard({ onBackToStore, onCatalogUpdated }) {
 															htmlFor: "seller-momo-network",
 															className: "block text-[11px] font-medium text-slate-600 mb-1",
 															children: "Network"
-														}), /* @__PURE__ */ import_jsx_runtime.jsx("select", {
+														}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 															id: "seller-momo-network",
 															value: momoNetworkDraft,
-															onChange: (e) => setMomoNetworkDraft(e.target.value),
-															className: "h-10 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm",
-															children: MOMO_NETWORKS.map((net) => /* @__PURE__ */ import_jsx_runtime.jsx("option", {
+															onChange: (val) => setMomoNetworkDraft(val),
+															options: MOMO_NETWORKS.map((net) => ({
 																value: net,
-																children: net
-															}, net))
+																label: net
+															})),
+															title: "Mobile Money network",
+															subtitle: "Select your MoMo network for payouts",
+															searchable: false,
+															className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
 														})] }),
 														/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 															htmlFor: "seller-momo-number",
@@ -74076,33 +74630,53 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 										htmlFor: "checkout-region",
 										className: "block text-xs font-medium text-slate-700 mb-1",
 										children: ["Region ", customer ? "(from registered account)" : ""]
-									}), /* @__PURE__ */ import_jsx_runtime.jsx("select", {
+									}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 										id: "checkout-region",
-										required: true,
 										disabled: Boolean(customer),
 										value: effectiveRegion,
-										onChange: (e) => setRegion(e.target.value),
-										className: "w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-700",
-										children: GHANA_REGIONS.map((reg) => /* @__PURE__ */ import_jsx_runtime.jsx("option", {
+										onChange: setRegion,
+										options: GHANA_REGIONS.map((reg) => ({
 											value: reg,
-											children: reg
-										}, reg))
+											label: reg
+										})),
+										title: "Select delivery region",
+										subtitle: "Choose your Ghana region",
+										searchable: true,
+										searchPlaceholder: "Search Ghana regions…",
+										className: "w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
 									})] }),
 									/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("label", {
 										htmlFor: "checkout-town",
 										className: "block text-xs font-medium text-slate-700 mb-1",
 										children: ["Town / City ", customer ? "(from registered account)" : ""]
-									}), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
-										id: "checkout-town",
-										name: "town",
-										type: "text",
-										required: true,
-										readOnly: Boolean(customer),
-										maxLength: 80,
-										value: effectiveTown,
-										onChange: (e) => setTown(e.target.value),
-										placeholder: "e.g. Accra, Kumasi, Takoradi",
-										className: "w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 read-only:bg-slate-100 read-only:text-slate-700"
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "flex gap-2",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx("input", {
+											id: "checkout-town",
+											name: "town",
+											type: "text",
+											required: true,
+											readOnly: Boolean(customer),
+											maxLength: 80,
+											value: effectiveTown,
+											onChange: (e) => setTown(e.target.value),
+											placeholder: "e.g. Accra, Kumasi, Takoradi",
+											className: "flex-1 min-w-0 h-10 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 read-only:bg-slate-100 read-only:text-slate-700"
+										}), !customer && (GHANA_REGION_CITIES[effectiveRegion]?.length ?? 0) > 0 && /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
+											value: effectiveTown,
+											onChange: setTown,
+											options: (GHANA_REGION_CITIES[effectiveRegion] || []).map((c) => ({
+												value: c,
+												label: c
+											})),
+											placeholder: "Pick city",
+											title: `Cities in ${effectiveRegion}`,
+											subtitle: "Or type any town manually",
+											searchable: true,
+											searchPlaceholder: `Search cities in ${effectiveRegion}…`,
+											ariaLabel: "Pick city from list",
+											className: "h-10 shrink-0 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
+										})]
 									})] }),
 									/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 										htmlFor: "checkout-address",
@@ -74332,28 +74906,48 @@ function CustomerAuthModal({ open, initialMode = "register", customer, onCustome
 									htmlFor: "cust-edit-region",
 									className: "block text-xs font-medium text-slate-700 mb-1",
 									children: "Region"
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("select", {
+								}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 									id: "cust-edit-region",
-									required: true,
 									value: region,
-									onChange: (e) => setRegion(e.target.value),
-									className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900",
-									children: GHANA_REGIONS.map((reg) => /* @__PURE__ */ import_jsx_runtime.jsx("option", {
+									onChange: setRegion,
+									options: GHANA_REGIONS.map((reg) => ({
 										value: reg,
-										children: reg
-									}, reg))
+										label: reg
+									})),
+									title: "Select region",
+									subtitle: "Choose your Ghana region",
+									searchable: true,
+									searchPlaceholder: "Search Ghana regions…",
+									className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
 								})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 									htmlFor: "cust-edit-town",
 									className: "block text-xs font-medium text-slate-700 mb-1",
 									children: "Town / City"
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
-									id: "cust-edit-town",
-									type: "text",
-									required: true,
-									maxLength: 80,
-									value: town,
-									onChange: (e) => setTown(e.target.value),
-									className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "flex gap-1.5",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("input", {
+										id: "cust-edit-town",
+										type: "text",
+										required: true,
+										maxLength: 80,
+										value: town,
+										onChange: (e) => setTown(e.target.value),
+										className: "h-10 flex-1 min-w-0 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+									}), (GHANA_REGION_CITIES[region]?.length ?? 0) > 0 && /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
+										value: town,
+										onChange: setTown,
+										options: (GHANA_REGION_CITIES[region] || []).map((c) => ({
+											value: c,
+											label: c
+										})),
+										placeholder: "Cities",
+										title: `Cities in ${region}`,
+										subtitle: "Pick a city or type manually",
+										searchable: true,
+										searchPlaceholder: `Search cities in ${region}…`,
+										ariaLabel: "Pick city from list",
+										className: "h-10 shrink-0 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700"
+									})]
 								})] })]
 							}),
 							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
@@ -74466,29 +75060,49 @@ function CustomerAuthModal({ open, initialMode = "register", customer, onCustome
 											htmlFor: "cust-reg-region",
 											className: "block text-[11px] font-medium text-slate-700 mb-1",
 											children: "Region"
-										}), /* @__PURE__ */ import_jsx_runtime.jsx("select", {
+										}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 											id: "cust-reg-region",
-											required: true,
 											value: region,
-											onChange: (e) => setRegion(e.target.value),
-											className: "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900",
-											children: GHANA_REGIONS.map((reg) => /* @__PURE__ */ import_jsx_runtime.jsx("option", {
+											onChange: setRegion,
+											options: GHANA_REGIONS.map((reg) => ({
 												value: reg,
-												children: reg
-											}, reg))
+												label: reg
+											})),
+											title: "Select region",
+											subtitle: "Choose your Ghana region",
+											searchable: true,
+											searchPlaceholder: "Search Ghana regions…",
+											className: "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
 										})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 											htmlFor: "cust-reg-town",
 											className: "block text-[11px] font-medium text-slate-700 mb-1",
 											children: "Town / City"
-										}), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
-											id: "cust-reg-town",
-											type: "text",
-											required: true,
-											maxLength: 80,
-											value: town,
-											onChange: (e) => setTown(e.target.value),
-											placeholder: "e.g. Accra, Kumasi",
-											className: "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+										}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "flex gap-1",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx("input", {
+												id: "cust-reg-town",
+												type: "text",
+												required: true,
+												maxLength: 80,
+												value: town,
+												onChange: (e) => setTown(e.target.value),
+												placeholder: "e.g. Accra, Kumasi",
+												className: "h-9 flex-1 min-w-0 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+											}), (GHANA_REGION_CITIES[region]?.length ?? 0) > 0 && /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
+												value: town,
+												onChange: setTown,
+												options: (GHANA_REGION_CITIES[region] || []).map((c) => ({
+													value: c,
+													label: c
+												})),
+												placeholder: "Pick",
+												title: `Cities in ${region}`,
+												subtitle: "Pick a city or type manually",
+												searchable: true,
+												searchPlaceholder: `Search cities in ${region}…`,
+												ariaLabel: "Pick city from list",
+												className: "h-9 shrink-0 rounded-md border border-slate-300 bg-white px-2 text-[11px] font-medium text-slate-700"
+											})]
 										})] })]
 									}),
 									/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
@@ -75358,23 +75972,18 @@ function RefundModal({ open, initialTab = "request", initialOrderId = "", initia
 									htmlFor: "refund-item-select",
 									className: "block text-xs font-medium text-slate-700 mb-1",
 									children: "Select product to refund"
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("select", {
+								}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 									id: "refund-item-select",
-									value: selectedItemIdx,
-									onChange: (e) => setSelectedItemIdx(Number(e.target.value)),
-									className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900",
-									children: order.items.map((item, idx) => /* @__PURE__ */ import_jsx_runtime.jsxs("option", {
-										value: idx,
-										children: [
-											item.name,
-											" × ",
-											item.qty,
-											" (",
-											formatMoney(item.price * item.qty),
-											")",
-											item.productId ? ` — ID: ${item.productId}` : ""
-										]
-									}, `${item.productId || item.name}-${idx}`))
+									value: String(selectedItemIdx),
+									onChange: (val) => setSelectedItemIdx(Number(val)),
+									options: order.items.map((item, idx) => ({
+										value: String(idx),
+										label: `${item.name} × ${item.qty} (${formatMoney(item.price * item.qty)})`,
+										description: item.productId ? `ID: ${item.productId}` : void 0
+									})),
+									title: "Select product to refund",
+									searchable: order.items.length > 6,
+									className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
 								})] }),
 								selectedItem && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 									className: "rounded-md border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5",
@@ -75413,15 +76022,17 @@ function RefundModal({ open, initialTab = "request", initialOrderId = "", initia
 									htmlFor: "refund-reason",
 									className: "block text-xs font-medium text-slate-700 mb-1",
 									children: "Reason for refund"
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("select", {
+								}), /* @__PURE__ */ import_jsx_runtime.jsx(InAppSelect, {
 									id: "refund-reason",
 									value: reason,
-									onChange: (e) => setReason(e.target.value),
-									className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900",
-									children: REFUND_REASONS.map((r) => /* @__PURE__ */ import_jsx_runtime.jsx("option", {
+									onChange: setReason,
+									options: REFUND_REASONS.map((r) => ({
 										value: r,
-										children: r
-									}, r))
+										label: r
+									})),
+									title: "Reason for refund",
+									searchable: false,
+									className: "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
 								})] }),
 								/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 									htmlFor: "refund-details",
@@ -79408,6 +80019,10 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
     z-index: 50;
   }
 
+  .z-\[80\] {
+    z-index: 80;
+  }
+
   .order-first {
     order: -9999;
   }
@@ -79875,6 +80490,10 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
 
   .max-h-\[68vh\] {
     max-height: 68vh;
+  }
+
+  .max-h-\[82vh\] {
+    max-height: 82vh;
   }
 
   .max-h-\[85vh\] {
@@ -80564,6 +81183,10 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
     border-top-style: var(--tw-border-style);
     border-top-width: calc(1px * var(--tw-divide-y-reverse));
     border-bottom-width: calc(1px * calc(1 - var(--tw-divide-y-reverse)));
+  }
+
+  :where(.divide-rose-200 > :not(:last-child)) {
+    border-color: var(--color-rose-200);
   }
 
   :where(.divide-rose-200\/70 > :not(:last-child)) {
@@ -81305,6 +81928,16 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
     }
   }
 
+  .bg-teal-50\/80 {
+    background-color: #f0fdfacc;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-teal-50\/80 {
+      background-color: color-mix(in oklab, var(--color-teal-50) 80%, transparent);
+    }
+  }
+
   .bg-teal-500 {
     background-color: var(--color-teal-500);
   }
@@ -81961,6 +82594,10 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
     color: var(--color-gray-900);
   }
 
+  .text-inherit {
+    color: inherit;
+  }
+
   .text-red-500 {
     color: var(--color-red-500);
   }
@@ -82085,6 +82722,10 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
 
   .text-teal-950 {
     color: var(--color-teal-950);
+  }
+
+  .text-transparent {
+    color: #0000;
   }
 
   .text-white {
@@ -83007,10 +83648,6 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
 
     .lg\:grid-cols-4 {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-
-    .lg\:grid-cols-6 {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 
     .lg\:grid-cols-7 {
