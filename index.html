@@ -626,8 +626,38 @@ const auth = U.getAuth(app), db = F.getFirestore(app), storage = S.getStorage(ap
 U.setPersistence(auth, U.browserLocalPersistence).catch(() => {});
 
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
-let dlgVideoUploadTask = null, dlgPromoUnitOpen = false, dlgPromoReset = false, dlgVideoBusy = false;
+const FIRESTORE_SAFE_DOC_BYTES = 920000;
+const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', qt: 'video/quicktime', ogv: 'video/ogg', ogg: 'video/ogg', '3gp': 'video/3gpp' };
+const resolveVideoMime = f => {
+  if (f?.type && f.type.startsWith('video/')) return f.type;
+  const ext = String(f?.name || '').split('.').pop().toLowerCase();
+  return VIDEO_EXT_MIME[ext] || '';
+};
+const fileToDataUrl = f => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result || ''));
+  r.onerror = () => rej(new Error('Could not read the selected video file.'));
+  r.readAsDataURL(f);
+});
+let cachedBucketStatus = 'unknown';
+async function checkBucketReady() {
+  if (cachedBucketStatus !== 'unknown') return cachedBucketStatus;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const res = await fetch(`https://firebasestorage.googleapis.com/v0/b/${fbCfg.storageBucket}/o`, { method: 'GET', signal: ctrl.signal });
+    if (res.status === 404) { cachedBucketStatus = 'missing'; return 'missing'; }
+    if (res.ok || res.status === 401 || res.status === 403) { cachedBucketStatus = 'ready'; return 'ready'; }
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  } finally {
+    clearTimeout(t);
+  }
+}
+let dlgVideoUploadTask = null, dlgPromoUnitOpen = false, dlgPromoReset = false, dlgVideoBusy = false, dlgVideoCanceled = false;
 let fVidState = { url: '', title: '', minimized: false, expanded: false, muted: true, playing: true };
+let adminRefreshing = false, sellerRefreshing = false;
 
 const validVid = u => {
   const s = String(u || '').trim();
@@ -876,7 +906,13 @@ const phoneWA = p => String(p || '').replace(/\D/g, '').replace(/^0/, '233');
 const orderTotal = o => (o.items || []).reduce((s, i) => s + Number(i.qty) * Number(i.price), 0) + Number(o.deliveryFee || 0);
 const statusColor = s => ({ Confirmed: '#047857', 'Out for delivery': '#0369a1', Delivered: '#0f766e', Cancelled: '#be123c', Pending: '#b45309' }[s] || '#b45309');
 const cellCsv = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-const listCol = async c => (await F.getDocs(F.collection(db, c))).docs.map(d => ({ ...d.data(), id: d.id }));
+const listCol = async (c, forceServer = false) => {
+  const ref = F.collection(db, c);
+  const snap = forceServer ? await F.getDocsFromServer(ref) : await F.getDocs(ref);
+  return snap.docs.map(d => ({ ...d.data(), id: d.id }));
+};
+const getDocsSmart = (q, forceServer = false) => forceServer ? F.getDocsFromServer(q) : F.getDocs(q);
+const getDocSmart = (ref, forceServer = false) => forceServer ? F.getDocFromServer(ref) : F.getDoc(ref);
 const validImg = u => {
   const clean = String(u || '').trim();
   if (!clean) return false;
@@ -915,9 +951,12 @@ const hideBack = id => {
   const el = document.getElementById(id);
   if (el) el.hidden = true;
   if (id === 'bag-backdrop') renderFloatingVideo();
-  if (id === 'admin-dlg-backdrop' && dlgVideoUploadTask) {
-    try { dlgVideoUploadTask.cancel(); } catch {}
-    dlgVideoUploadTask = null;
+  if (id === 'admin-dlg-backdrop') {
+    dlgVideoCanceled = true;
+    if (dlgVideoUploadTask) {
+      try { dlgVideoUploadTask.cancel(); } catch {}
+      dlgVideoUploadTask = null;
+    }
     dlgVideoBusy = false;
   }
 };
@@ -1759,19 +1798,23 @@ document.addEventListener('mousedown', e => {
   }
 });
 
-async function loadAdminData() {
+async function loadAdminData(opts = {}) {
+  const forceServer = Boolean(opts.forceServer), notify = Boolean(opts.notify);
   adminErrors = [];
+  if (forceServer) { adminRefreshing = true; renderAdmin(); }
   await Promise.all([
-    listCol('orders').then(d => adminOrders = d).catch(() => adminErrors.push('Could not load orders.')),
-    listCol('products').then(d => adminProducts = d).catch(() => adminErrors.push('Could not load products.')),
-    F.getDoc(F.doc(db, 'settings', 'shop')).then(s => adminSettings = s.data() || {}).catch(() => adminErrors.push('Could not load settings.')),
-    listCol('sellers').then(d => adminSellers = d.sort((a, b) => (a.username || '').localeCompare(b.username || ''))).catch(() => {}),
-    listCol('stockLogs').then(d => adminStockLogs = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
-    listCol('settlements').then(d => adminSettlements = d.sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt))).catch(() => {}),
-    listCol('messages').then(d => adminMessages = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {})
+    listCol('orders', forceServer).then(d => adminOrders = d).catch(() => adminErrors.push('Could not load orders.')),
+    listCol('products', forceServer).then(d => adminProducts = d).catch(() => adminErrors.push('Could not load products.')),
+    getDocSmart(F.doc(db, 'settings', 'shop'), forceServer).then(s => adminSettings = s.data() || {}).catch(() => adminErrors.push('Could not load settings.')),
+    listCol('sellers', forceServer).then(d => adminSellers = d.sort((a, b) => (a.username || '').localeCompare(b.username || ''))).catch(() => {}),
+    listCol('stockLogs', forceServer).then(d => adminStockLogs = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
+    listCol('settlements', forceServer).then(d => adminSettlements = d.sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt))).catch(() => {}),
+    listCol('messages', forceServer).then(d => adminMessages = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {})
   ]);
+  adminRefreshing = false;
   if (adminProducts.length) { products = adminProducts; renderStorefront(); }
   settings = { ...settings, ...adminSettings }; applySettingsToStore(true);
+  if (notify && !adminErrors.length) adminFlash = 'Data refreshed.';
   renderAdmin();
 }
 
@@ -1859,29 +1902,34 @@ function startSellerListeners(sellerId) {
   );
 }
 
-async function loadSellerData(s) {
+async function loadSellerData(s, opts = {}) {
+  const forceServer = Boolean(opts.forceServer), notify = Boolean(opts.notify);
   sellerErrs = [];
+  if (forceServer) { sellerRefreshing = true; renderSeller(); }
   await Promise.all([
-    F.getDoc(F.doc(db, 'sellers', s.id)).then(sn => {
+    getDocSmart(F.doc(db, 'sellers', s.id), forceServer).then(sn => {
       if (sn.exists()) {
         const fresh = { ...sn.data(), id: sn.id };
         if (fresh.active) activeSeller = fresh;
       }
     }).catch(() => {}),
-    F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id))).then(snap => {
+    getDocsSmart(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)), forceServer).then(snap => {
       sellerProducts = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     }).catch(() => sellerErrs.push('Could not load your products.')),
-    F.getDocs(F.query(F.collection(db, 'orders'), F.where('sellerIds', 'array-contains', s.id))).then(snap => {
+    getDocsSmart(F.query(F.collection(db, 'orders'), F.where('sellerIds', 'array-contains', s.id)), forceServer).then(snap => {
       sellerOrders = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }).catch(() => sellerErrs.push('Could not load your orders.')),
-    F.getDocs(F.query(F.collection(db, 'settlements'), F.where('sellerId', '==', s.id))).then(snap => {
+    getDocsSmart(F.query(F.collection(db, 'settlements'), F.where('sellerId', '==', s.id)), forceServer).then(snap => {
       sellerSettlements = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt));
     }).catch(() => {}),
-    F.getDocs(F.query(F.collection(db, 'messages'), F.where('sellerId', '==', s.id))).then(snap => {
+    getDocsSmart(F.query(F.collection(db, 'messages'), F.where('sellerId', '==', s.id)), forceServer).then(snap => {
       sellerMessages = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }).catch(() => {}),
-    F.getDoc(F.doc(db, 'settings', 'shop')).then(sn => { if (sn.data()) settings = { ...settings, ...sn.data() }; }).catch(() => {})
+    getDocSmart(F.doc(db, 'settings', 'shop'), forceServer).then(sn => { if (sn.data()) settings = { ...settings, ...sn.data() }; }).catch(() => {})
   ]);
+  sellerRefreshing = false;
+  if (forceServer) renderStorefront();
+  if (notify) sellerFlash = sellerErrs.length ? 'Some data could not be refreshed.' : 'Data refreshed.';
   renderSeller();
 }
 
@@ -2057,7 +2105,7 @@ function renderAdmin(loginErr = '') {
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:180px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Approved · Hidden' : 'Approved · Shown'}</span>`;
         return `<tr${ap === 'pending' ? ' style="background:#fffbeb4d"' : ''}>
-          <td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<span class="video-chip-inline">▶ Video</span>` : ''}</div></div></td>
+          <td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:3px"><span class="video-chip-inline" style="margin-left:0">▶ Video</span><button type="button" class="btn btn-danger-outline btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-adm-del-vid="${esc(p.id)}">Delete video</button></div>` : ''}</div></div></td>
           <td>${isSP ? `<span class="badge badge-teal">${esc(p.sellerUsername || 'Seller')}</span>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">Stock by ${esc(p.lastStockBy)}${p.lastStockDelta !== undefined ? ` (${p.lastStockDelta >= 0 ? '+' : ''}${p.lastStockDelta})` : ''}</div>` : ''}` : `<span style="font-size:12px;color:var(--muted)">Admin</span>`}</td>
           <td>${esc(p.category || '—')}</td>
           <td class="num tabular" style="white-space:nowrap">${pOn ? `<div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2"><span class="price-old" style="font-size:11px">${money(p.price)}</span><span class="price-promo">${money(effP)}</span>${pLeft ? `<span class="promo-countdown" style="font-size:10px" data-promo-end="${esc(p.promoEndsAt)}">${esc(pLeft)}</span>` : ''}</div>` : money(p.price)}</td>
@@ -2240,7 +2288,7 @@ function renderAdmin(loginErr = '') {
           <h1 style="font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${adminTab}</h1>
         </div>
         <div style="display:flex;gap:8px;flex:none">
-          <button type="button" class="btn btn-outline btn-sm" data-adm-refresh>Refresh</button>
+          <button type="button" class="btn btn-outline btn-sm" data-adm-refresh ${adminRefreshing ? 'disabled' : ''}>${adminRefreshing ? 'Refreshing…' : 'Refresh'}</button>
           <a href="#top" class="btn btn-outline btn-sm">Shop</a>
         </div>
       </header>
@@ -2507,15 +2555,16 @@ function openProductDlg(p = null, sellerCtx = null) {
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
           <input type="file" accept="video/mp4,video/webm,video/quicktime,video/*" id="adm-vid-upload">
           <button type="button" class="btn btn-outline btn-sm" id="adm-vid-cancel" hidden>Cancel upload</button>
-          <button type="button" class="btn btn-danger-outline btn-sm" id="adm-vid-clear" ${item.videoUrl ? '' : 'hidden'}>Remove video</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="adm-vid-clear" ${item.videoUrl ? '' : 'hidden'}>Delete video</button>
         </div>
         <div id="adm-vid-prog-wrap" hidden><div class="vid-prog"><div id="adm-vid-prog-bar"></div></div><small id="adm-vid-prog-txt" style="font-size:11px;color:var(--muted)">Uploading… 0%</small></div>
+        <div id="adm-vid-note" class="alert alert-ok" hidden style="font-size:11px;margin-top:8px;padding:6px 10px"></div>
         <div id="adm-vid-err" class="alert alert-err" hidden style="font-size:11px;margin-top:8px;padding:6px 10px"></div>
         <div class="img-pv-wrap" id="adm-vid-pv-wrap" ${validVid(item.videoUrl) ? '' : 'hidden'} style="background:#000;max-width:280px;border-radius:8px;overflow:hidden;margin-top:8px">
           <video ${validVid(item.videoUrl) ? `src="${esc(String(item.videoUrl).trim())}"` : ''} controls muted playsinline preload="metadata" id="adm-vid-pv" style="display:block;width:100%;max-height:190px;object-fit:contain"></video>
-          <button type="button" class="img-pv-del" id="adm-vid-clear-x" aria-label="Remove product video" title="Remove video">×</button>
+          <button type="button" class="img-pv-del" id="adm-vid-clear-x" aria-label="Delete product video" title="Delete video">×</button>
         </div>
-        <small style="color:var(--muted);font-size:11px;display:block;margin-top:6px">MP4, WebM, or MOV · max 50 MB</small>
+        <small style="color:var(--muted);font-size:11px;display:block;margin-top:6px" id="adm-vid-hint">MP4, WebM, or MOV · up to ~${Math.max(0, Math.floor((Math.max(0, FIRESTORE_SAFE_DOC_BYTES - String(item.image || '').trim().length - 15000) * 0.75) / 1024))} KB without Storage</small>
       </div>
       <div class="field"><label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" name="visible" ${item.visible !== false ? 'checked' : ''}> Show in shop</label></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
@@ -2565,13 +2614,15 @@ function openProductDlg(p = null, sellerCtx = null) {
     updatePromoPv();
   });
   const clearVid = () => {
-    const u = $('#adm-video-url'), n = $('#adm-video-name'), pa = $('#adm-video-path'), pw = $('#adm-vid-pv-wrap'), cl = $('#adm-vid-clear'), fi = $('#adm-vid-upload'), er = $('#adm-vid-err');
+    const u = $('#adm-video-url'), n = $('#adm-video-name'), pa = $('#adm-video-path'), pw = $('#adm-vid-pv-wrap'), cl = $('#adm-vid-clear'), fi = $('#adm-vid-upload'), er = $('#adm-vid-err'), nt = $('#adm-vid-note');
     if (u) u.value = ''; if (n) n.value = ''; if (pa) pa.value = '';
     if (pw) pw.hidden = true; if (cl) cl.hidden = true; if (fi) fi.value = ''; if (er) er.hidden = true;
+    if (nt) { if (item.videoUrl) { nt.textContent = 'Video removed. Click Save product to permanently delete it.'; nt.hidden = false; } else nt.hidden = true; }
   };
   $('#adm-vid-clear')?.addEventListener('click', clearVid);
   $('#adm-vid-clear-x')?.addEventListener('click', clearVid);
   $('#adm-vid-cancel')?.addEventListener('click', () => {
+    dlgVideoCanceled = true;
     if (dlgVideoUploadTask) { try { dlgVideoUploadTask.cancel(); } catch {} dlgVideoUploadTask = null; }
     dlgVideoBusy = false;
     const pw = $('#adm-vid-prog-wrap'), cb = $('#adm-vid-cancel'), sb = $('#adm-prod-save-btn');
@@ -2579,53 +2630,88 @@ function openProductDlg(p = null, sellerCtx = null) {
   });
   $('#adm-video-url')?.addEventListener('input', e => {
     const v = e.target.value.trim();
-    const np = $('#adm-video-path'), nn = $('#adm-video-name'), pw = $('#adm-vid-pv-wrap'), pv = $('#adm-vid-pv'), cl = $('#adm-vid-clear');
-    if (np) np.value = ''; if (nn) nn.value = '';
+    const np = $('#adm-video-path'), nn = $('#adm-video-name'), pw = $('#adm-vid-pv-wrap'), pv = $('#adm-vid-pv'), cl = $('#adm-vid-clear'), nt = $('#adm-vid-note');
+    if (np) np.value = ''; if (nn) nn.value = ''; if (nt) nt.hidden = true;
     if (cl) cl.hidden = !v;
     if (validVid(v)) { if (pv) pv.src = v; if (pw) pw.hidden = false; } else if (pw) pw.hidden = true;
   });
-  $('#adm-vid-upload')?.addEventListener('change', e => {
+  $('#adm-vid-upload')?.addEventListener('change', async e => {
     const file = e.target.files?.[0]; if (!file) return;
-    const er = $('#adm-vid-err'), pw = $('#adm-vid-prog-wrap'), bar = $('#adm-vid-prog-bar'), txt = $('#adm-vid-prog-txt'), cb = $('#adm-vid-cancel'), sb = $('#adm-prod-save-btn');
+    const er = $('#adm-vid-err'), nt = $('#adm-vid-note'), pw = $('#adm-vid-prog-wrap'), bar = $('#adm-vid-prog-bar'), txt = $('#adm-vid-prog-txt'), cb = $('#adm-vid-cancel'), sb = $('#adm-prod-save-btn');
     if (er) er.hidden = true;
-    if (!file.type || !file.type.startsWith('video/')) { if (er) { er.textContent = 'Please choose a valid video file (MP4, WebM, or MOV).'; er.hidden = false; } return; }
+    if (nt) nt.hidden = true;
+    const mimeType = resolveVideoMime(file);
+    if (!mimeType) { if (er) { er.textContent = 'Please choose a valid video file (MP4, WebM, or MOV).'; er.hidden = false; } return; }
     if (file.size > MAX_VIDEO_BYTES) { if (er) { er.textContent = 'Video file is too large. Maximum allowed size is 50 MB.'; er.hidden = false; } return; }
+    const imgLen = ($('#adm-prod-form [name="image"]')?.value || '').trim().length;
+    const safeLimit = Math.max(0, FIRESTORE_SAFE_DOC_BYTES - imgLen - 15000);
+    const maxRawBytes = Math.max(0, Math.floor(safeLimit * 0.75));
+    const maxRawKb = Math.max(0, Math.floor(maxRawBytes / 1024));
+    const fmtVidSz = b => b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+    const reduceMsg = () => `This video is ${fmtVidSz(file.size)}. Please reduce the video size to ${maxRawKb >= 50 ? `${maxRawKb} KB` : 'a smaller size'} or less and upload again (or paste a direct HTTPS video link).`;
+    const finishUi = () => {
+      dlgVideoBusy = false; dlgVideoUploadTask = null;
+      if (pw) pw.hidden = true; if (cb) cb.hidden = true;
+      if (sb) { sb.disabled = false; sb.textContent = 'Save product'; }
+      e.target.value = '';
+    };
+    const tryInline = async () => {
+      if (file.size > maxRawBytes) {
+        if (er) { er.textContent = reduceMsg(); er.hidden = false; }
+        finishUi();
+        return;
+      }
+      const dataUrl = await fileToDataUrl(file);
+      if (dlgVideoCanceled) return;
+      if (dataUrl && dataUrl.length <= safeLimit) {
+        const u = $('#adm-video-url'), n = $('#adm-video-name'), pa = $('#adm-video-path'), vpw = $('#adm-vid-pv-wrap'), vpv = $('#adm-vid-pv'), cl = $('#adm-vid-clear');
+        if (u) u.value = dataUrl; if (n) n.value = file.name; if (pa) pa.value = '';
+        if (vpv) vpv.src = dataUrl; if (vpw) vpw.hidden = false; if (cl) cl.hidden = false;
+        if (nt) { nt.textContent = 'Video attached directly to this product. Click Save product to publish it.'; nt.hidden = false; }
+        finishUi();
+        return;
+      }
+      if (er) { er.textContent = reduceMsg(); er.hidden = false; }
+      finishUi();
+    };
+    dlgVideoCanceled = false;
+    dlgVideoBusy = true;
+    if (pw) pw.hidden = false; if (cb) cb.hidden = false;
+    if (bar) bar.style.width = '5%'; if (txt) txt.textContent = 'Uploading video…';
+    if (sb) { sb.disabled = true; sb.textContent = 'Uploading video…'; }
+    const bStatus = await checkBucketReady();
+    if (dlgVideoCanceled) { finishUi(); return; }
+    if (bStatus === 'missing') { await tryInline('missing').catch(() => { if (er) { er.textContent = 'Could not read the selected video file.'; er.hidden = false; } finishUi(); }); return; }
     const scope = slugUser((sellerCtx && sellerCtx.id) || (p && p.sellerId) || 'admin') || 'admin';
     const cleanName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(-80) || 'video.mp4';
     const path = `product-videos/${scope}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${cleanName}`;
-    dlgVideoBusy = true;
-    if (pw) pw.hidden = false; if (cb) cb.hidden = false;
-    if (sb) { sb.disabled = true; sb.textContent = 'Uploading video…'; }
-    const task = S.uploadBytesResumable(S.ref(storage, path), file, { contentType: file.type || 'video/mp4' });
+    const task = S.uploadBytesResumable(S.ref(storage, path), file, { contentType: mimeType });
     dlgVideoUploadTask = task;
     task.on('state_changed', snap => {
       const pct = snap.totalBytes > 0 ? Math.min(100, Math.round((snap.bytesTransferred / snap.totalBytes) * 100)) : 0;
       if (bar) bar.style.width = pct + '%';
       if (txt) txt.textContent = `Uploading video… ${pct}%`;
-    }, err => {
-      dlgVideoBusy = false; dlgVideoUploadTask = null;
-      if (pw) pw.hidden = true; if (cb) cb.hidden = true;
-      if (sb) { sb.disabled = false; sb.textContent = 'Save product'; }
-      if (err?.code === 'storage/canceled') return;
-      if (er) {
-        er.textContent = (err?.code === 'storage/unauthorized' || err?.code === 'storage/permission-denied')
-          ? 'Video upload blocked by Firebase Storage rules. Paste a direct HTTPS video link instead.'
-          : 'Could not upload video to storage. Try a smaller file or paste a direct HTTPS video link.';
-        er.hidden = false;
-      }
+    }, async err => {
+      if (dlgVideoCanceled || err?.code === 'storage/canceled') { finishUi(); return; }
+      const code = err?.code || '';
+      if (code === 'storage/bucket-not-found' || code === 'storage/object-not-found') cachedBucketStatus = 'missing';
+      const reason = (code === 'storage/bucket-not-found' || code === 'storage/object-not-found')
+        ? 'missing'
+        : (code === 'storage/unauthorized' || code === 'storage/permission-denied')
+        ? 'rules'
+        : 'other';
+      await tryInline(reason).catch(() => { if (er) { er.textContent = 'Could not read the selected video file.'; er.hidden = false; } finishUi(); });
     }, async () => {
       try {
         const url = await S.getDownloadURL(task.snapshot.ref);
         const u = $('#adm-video-url'), n = $('#adm-video-name'), pa = $('#adm-video-path'), vpw = $('#adm-vid-pv-wrap'), vpv = $('#adm-vid-pv'), cl = $('#adm-vid-clear');
         if (u) u.value = url; if (n) n.value = file.name; if (pa) pa.value = path;
         if (vpv) vpv.src = url; if (vpw) vpw.hidden = false; if (cl) cl.hidden = false;
+        if (nt) { nt.textContent = 'Video uploaded. Click Save product to publish it.'; nt.hidden = false; }
       } catch {
         if (er) { er.textContent = 'Video uploaded but link could not be retrieved.'; er.hidden = false; }
       } finally {
-        dlgVideoBusy = false; dlgVideoUploadTask = null;
-        if (pw) pw.hidden = true; if (cb) cb.hidden = true;
-        if (sb) { sb.disabled = false; sb.textContent = 'Save product'; }
-        e.target.value = '';
+        finishUi();
       }
     });
   });
@@ -2964,7 +3050,15 @@ $('#admin-view').addEventListener('click', async e => {
       </form>`;
     showBack('admin-dlg-backdrop'); return;
   }
-  if (e.target.closest('[data-adm-refresh]')) { await loadAdminData(); return; }
+  if (e.target.closest('[data-adm-refresh]')) { await loadAdminData({ forceServer: true, notify: true }); return; }
+  const dVidBtn = e.target.closest('[data-adm-del-vid]');
+  if (dVidBtn) {
+    const p = adminProducts.find(x => x.id === dVidBtn.dataset.admDelVid); if (!p) return;
+    $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Delete product video?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+      <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px">The attached video for <strong>${esc(p.name)}</strong> will be permanently removed. The product itself will stay in the shop.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-del-vid-ok="${esc(p.id)}" data-mode="admin">Delete video</button></div></div>`;
+    showBack('admin-dlg-backdrop'); return;
+  }
   if (e.target.closest('[data-adm-signout]')) { adminMenuOpen = false; oStatusOpen = false; verifiedUid = null; isAdmin = false; adminUser = null; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-adm-order]'); if (oBtn) { const o = adminOrders.find(x => x.id === oBtn.dataset.admOrder); if (o) openOrderDlg(o); return; }
   const qBtn = e.target.closest('[data-adm-qstock]'); if (qBtn) { const p = adminProducts.find(x => x.id === qBtn.dataset.admQstock); if (p) openQuickStockDlg(p, 'admin'); return; }
@@ -3219,11 +3313,29 @@ $('#admin-dlg').addEventListener('click', async e => {
     }
     hideBack('admin-dlg-backdrop'); renderAdmin(); return;
   }
+  const vidOk = e.target.closest('[data-del-vid-ok]');
+  if (vidOk) {
+    const pid = vidOk.dataset.delVidOk;
+    const isSellerMode = vidOk.dataset.mode === 'seller';
+    const pool = isSellerMode ? sellerProducts : adminProducts;
+    const target = pool.find(x => x.id === pid);
+    await F.updateDoc(F.doc(db, 'products', pid), { videoUrl: F.deleteField(), videoName: F.deleteField(), videoPath: F.deleteField() });
+    if (target?.videoPath) deleteStorageVideo(target.videoPath);
+    if (target) { delete target.videoUrl; delete target.videoName; delete target.videoPath; }
+    const storeP = products.find(x => x.id === pid);
+    if (storeP) { delete storeP.videoUrl; delete storeP.videoName; delete storeP.videoPath; }
+    hideBack('admin-dlg-backdrop');
+    if (isSellerMode) { sellerFlash = `Video deleted from "${target?.name || 'product'}".`; renderSeller(); }
+    else { adminFlash = `Video deleted from "${target?.name || 'product'}".`; renderAdmin(); }
+    renderStorefront(); return;
+  }
   const ok = e.target.closest('[data-adm-del-ok]');
   if (ok) {
     const pid = ok.dataset.admDelOk;
     const isSellerMode = ok.dataset.mode === 'seller';
+    const oldProd = (isSellerMode ? sellerProducts : adminProducts).find(x => x.id === pid);
     await F.deleteDoc(F.doc(db, 'products', pid));
+    if (oldProd?.videoPath) deleteStorageVideo(oldProd.videoPath);
     if (isSellerMode) {
       sellerProducts = sellerProducts.filter(x => x.id !== pid);
       products = products.filter(x => x.id !== pid);
@@ -4034,7 +4146,7 @@ function renderSeller(loginErr = '') {
           : ap === 'rejected'
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:170px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Hidden by you' : 'Approved · Shown'}</span>`;
-        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<span class="video-chip-inline">▶ Video</span>` : ''}${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${pOn ? `<div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2"><span class="price-old" style="font-size:11px">${money(p.price)}</span><span class="price-promo">${money(effP)}</span>${pLeft ? `<span class="promo-countdown" style="font-size:10px" data-promo-end="${esc(p.promoEndsAt)}">${esc(pLeft)}</span>` : ''}</div>` : money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL / QR</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
+        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${validVid(p.videoUrl) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:3px"><span class="video-chip-inline" style="margin-left:0">▶ Video</span><button type="button" class="btn btn-danger-outline btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-sel-del-vid="${esc(p.id)}">Delete video</button></div>` : ''}${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${pOn ? `<div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2"><span class="price-old" style="font-size:11px">${money(p.price)}</span><span class="price-promo">${money(effP)}</span>${pLeft ? `<span class="promo-countdown" style="font-size:10px" data-promo-end="${esc(p.promoEndsAt)}">${esc(pLeft)}</span>` : ''}</div>` : money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL / QR</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
   } else if (sellerTab === 'Messages') {
@@ -4092,7 +4204,7 @@ function renderSeller(loginErr = '') {
     <header class="admin-topbar no-print"><div class="admin-topbar-l">
       <button type="button" class="adm-burger" data-sel-menu-open aria-label="Open seller menu">☰${unreadMsgs ? '<span class="adm-burger-dot"></span>' : ''}</button>
       <strong>${esc(s.username)}</strong><span class="badge badge-teal">Seller · ${rate}% admin share</span>
-    </div><div style="display:flex;gap:8px"><button type="button" class="btn btn-outline btn-sm" data-sel-refresh>Refresh</button><a href="#top" class="btn btn-outline btn-sm">Shop</a></div></header>
+    </div><div style="display:flex;gap:8px"><button type="button" class="btn btn-outline btn-sm" data-sel-refresh ${sellerRefreshing ? 'disabled' : ''}>${sellerRefreshing ? 'Refreshing…' : 'Refresh'}</button><a href="#top" class="btn btn-outline btn-sm">Shop</a></div></header>
     <main class="admin-content">${sellerFlash ? `<div class="alert alert-ok">${esc(sellerFlash)}</div>` : ''}${sellerErrs.map(er => `<div class="alert alert-err">${esc(er)}</div>`).join('')}${body}</main>
   </div></div>`;
 }
@@ -4142,7 +4254,15 @@ $('#seller-view').addEventListener('click', async e => {
     }
     renderSeller(); return;
   }
-  if (e.target.closest('[data-sel-refresh]') && activeSeller) { await loadSellerData(activeSeller); return; }
+  if (e.target.closest('[data-sel-refresh]') && activeSeller) { await loadSellerData(activeSeller, { forceServer: true, notify: true }); return; }
+  const sDelVid = e.target.closest('[data-sel-del-vid]');
+  if (sDelVid) {
+    const p = sellerProducts.find(x => x.id === sDelVid.dataset.selDelVid); if (!p) return;
+    $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Delete product video?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+      <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px">The attached video for <strong>${esc(p.name)}</strong> will be permanently removed. The product itself will stay in the shop.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-del-vid-ok="${esc(p.id)}" data-mode="seller">Delete video</button></div></div>`;
+    showBack('admin-dlg-backdrop'); return;
+  }
   if (e.target.closest('[data-sel-signout]')) { stopSellerListeners(); sellerMenuOpen = false; sOStatusOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-sel-order]'); if (oBtn) { const o = sellerOrders.find(x => x.id === oBtn.dataset.selOrder); if (o) openSellerOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-sel-prod]'); if (pBtn && activeSeller) { openProductDlg(pBtn.dataset.selProd ? sellerProducts.find(x => x.id === pBtn.dataset.selProd) : null, activeSeller); return; }
