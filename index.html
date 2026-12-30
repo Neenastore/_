@@ -963,7 +963,65 @@ const SAMPLES = [
 ].map(([name, category, price, description], i) => ({ id: 'sample-' + (i + 1), name, category, price, stock: 10, visible: true, description }));
 const STATUSES = ['Pending', 'Confirmed', 'Out for delivery', 'Delivered', 'Cancelled'];
 const TABS = ['Overview', 'Orders', 'Products', 'Reviews', 'Sellers', 'Messages', 'Customers', 'Reports', 'Settings'];
-const SELLER_TABS = ['Overview', 'Orders', 'Products', 'Reviews', 'Messages', 'Payouts', 'Settings'];
+const SELLER_TABS = ['Overview', 'Orders', 'Products', 'Reviews', 'Messages', 'Payments', 'Settings'];
+
+const DEFAULT_PAYSTACK_COMMISSION_SLUG = '';
+const DEFAULT_PAYSTACK_VERIFY_URL = 'https://goppay-backend.onrender.com/verify-upgrade';
+
+function normalizePaystackSlug(raw) {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  const m = trimmed.match(/paystack\.shop\/pay\/([^/?#]+)/i);
+  if (m && m[1]) return m[1].trim();
+  return trimmed.replace(/^https?:\/\//i, '').replace(/^[/#]+/, '').replace(/^pay\//i, '').replace(/\/+$/, '').trim();
+}
+
+function normalizePaystackVerifyUrl(raw) {
+  if (!raw) return DEFAULT_PAYSTACK_VERIFY_URL;
+  const trimmed = String(raw).trim();
+  return trimmed || DEFAULT_PAYSTACK_VERIFY_URL;
+}
+
+function buildPaystackCommissionUrl(params) {
+  const cleanSlug = normalizePaystackSlug(params.slug);
+  const base = 'https://paystack.shop/pay/' + encodeURIComponent(cleanSlug);
+  const q = new URLSearchParams();
+  if (params.email) q.set('email', params.email.trim());
+  if (params.name) q.set('name', params.name.trim());
+  if (params.amount && params.amount > 0) {
+    q.set('amount', String(Math.round(params.amount * 100)));
+  }
+  if (params.callbackUrl) q.set('callback_url', params.callbackUrl);
+  const qs = q.toString();
+  return qs ? base + '?' + qs : base;
+}
+
+async function verifyPaystackReference(reference, verifyUrl = DEFAULT_PAYSTACK_VERIFY_URL) {
+  const cleanRef = String(reference || '').trim();
+  if (!cleanRef) return { verified: false, message: 'Missing transaction reference' };
+  const target = normalizePaystackVerifyUrl(verifyUrl);
+  const url = target + (target.includes('?') ? '&' : '?') + 'reference=' + encodeURIComponent(cleanRef);
+  try {
+    const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
+    if (!res.ok) {
+      return { verified: false, message: `Verification server responded with HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    return {
+      verified: Boolean(data && data.verified),
+      status: data?.status || (data?.verified ? 'success' : 'failed'),
+      reference: data?.reference || cleanRef,
+      amount: typeof data?.amount === 'number' ? data.amount : undefined,
+      currency: data?.currency || 'GHS',
+      paidAt: data?.paid_at || data?.paidAt || undefined,
+      channel: data?.channel || undefined,
+      message: data?.message || (data?.verified ? 'Payment confirmed by Paystack' : 'Payment not confirmed'),
+      raw: data,
+    };
+  } catch (err) {
+    return { verified: false, message: err instanceof Error ? err.message : 'Network error verifying Paystack reference' };
+  }
+}
 const SELLER_REPORT_REASONS = [
   'Fake or counterfeit product',
   'Misleading item description or price',
@@ -1066,17 +1124,17 @@ let urlSellerKey = '', urlProductKey = '', pageQty = 1, storeSearchQ = '';
 let reviewDraft = { rating: 5, authorName: '', comment: '', err: '', msg: '', busy: false };
 let reportDraft = { sellerId: '', sellerName: '', sellerUsername: '', productId: '', productName: '', source: 'seller-page', reason: SELLER_REPORT_REASONS[0], details: '', reporterName: '', reporterContact: '', err: '', ok: false, busy: false };
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
-let adminOrders = [], adminProducts = [], adminSellers = [], adminSellerReports = [], adminMessages = [], adminReviews = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
+let adminOrders = [], adminProducts = [], adminSellers = [], adminSellerReports = [], adminMessages = [], adminReviews = [], adminStockLogs = [], adminSettlements = [], adminCommissionPayments = [], adminCommBusyId = '', adminSettings = {}, adminErrors = [], adminFlash = '';
 let reportFilter = 'open';
 let admRevFilter = 'all', admRevSearch = '', admReplyRevId = '';
 let activeThreadSellerId = '', adminReplySubject = '', adminReplyBody = '';
-let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null, admProdFilter = 'all';
+let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null, admProdFilter = 'all', admSellerSearch = '';
 let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false, dlgOrderStockDeducted = false;
 let dlgCatPopOpen = false;
 let isAppOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
 let activeSeller = null, verifiedSellerId = null, sellerTab = 'Overview', sellerMenuOpen = false;
-let sellerProducts = [], sellerOrders = [], sellerSettlements = [], sellerMessages = [], sellerReviews = [], sellerReplyBody = '', sellerFlash = '', sellerErrs = [];
+let sellerProducts = [], sellerOrders = [], sellerSettlements = [], sellerCommissionPayments = [], sellerPayingCommission = false, sellerMessages = [], sellerReviews = [], sellerReplyBody = '', sellerFlash = '', sellerErrs = [];
 let selRevFilter = 'all', selRevSearch = '', selReplyRevId = '', sfReplyRevId = '';
 let sAuthMode = 'signin', sLoginUser = '', sLoginPass = '', sRegPhone = '', sRegStoreName = '', sRegCategories = [], sSettingsCatsDraft = [], sSettingsCatsSellerId = '', sLogoDraft = '', sLogoUploading = false, sLogoSaving = false, sLoginBusy = false, sOSearch = '', sOStatus = '', sOStatusOpen = false, sPSearch = '';
 
@@ -2385,6 +2443,7 @@ async function loadAdminData(opts = {}) {
     listCol('sellers', forceServer).then(d => { adminSellers = d.sort((a, b) => (a.username || '').localeCompare(b.username || '')); void backfillSellerDirectory(adminSellers); }).catch(() => {}),
     listCol('stockLogs', forceServer).then(d => adminStockLogs = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
     listCol('settlements', forceServer).then(d => adminSettlements = d.sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt))).catch(() => {}),
+    listCol('commissionPayments', forceServer).then(d => adminCommissionPayments = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
     listCol('messages', forceServer).then(d => adminMessages = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
     listCol('productReviews', forceServer).then(d => adminReviews = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
     listCol('sellerReports', forceServer).then(d => adminSellerReports = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {})
@@ -2421,6 +2480,236 @@ function computeAdminSellerStats() {
     });
   });
   return { bySeller, totalUnpaidShare, totalSettledShare, totalSellerGross };
+}
+
+function computeAdminTotalPaidBySellers(sellerStats) {
+  const fromRecs = (adminSettlements || []).reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  return Math.max(sellerStats?.totalSettledShare || 0, fromRecs);
+}
+
+async function applyVerifiedCommissionPayment(seller, trxref, paymentId) {
+  const cleanRef = String(trxref || '').trim();
+  const unsettled = [];
+  sellerOrders.filter(o => (o.status || 'Pending') !== 'Cancelled').forEach(o => {
+    const bd = orderSellerBreakdown(o)[seller.id];
+    if (bd && !bd.settled && Number(bd.adminShare || 0) > 0) {
+      unsettled.push(o);
+    }
+  });
+
+  const now = new Date().toISOString();
+  let settledAmount = 0;
+  const settledOrderIds = [];
+
+  for (const o of unsettled) {
+    const bd = { ...orderSellerBreakdown(o) };
+    if (bd[seller.id] && !bd[seller.id].settled) {
+      settledAmount += Number(bd[seller.id].adminShare || 0);
+      bd[seller.id] = {
+        ...bd[seller.id],
+        settled: true,
+        settledAt: now,
+        ...(cleanRef ? { paystackRef: cleanRef } : {})
+      };
+      await F.updateDoc(F.doc(db, 'orders', o.id), { sellerSettlements: bd });
+      o.sellerSettlements = bd;
+      settledOrderIds.push(o.id);
+    }
+  }
+
+  const rec = {
+    sellerId: seller.id,
+    sellerUsername: seller.username,
+    amount: Math.round(settledAmount * 100) / 100,
+    orderIds: settledOrderIds.length ? settledOrderIds : unsettled.map(o => o.id),
+    settledAt: now,
+    note: cleanRef ? `Paystack verified (${cleanRef})` : 'Paystack verified commission payment',
+    paystackRef: cleanRef || undefined,
+    paystackVerified: true,
+    paidBy: 'seller',
+    ...(paymentId ? { commissionPaymentId: paymentId } : {})
+  };
+
+  const sRef = await F.addDoc(F.collection(db, 'settlements'), rec);
+  sellerSettlements.unshift({ ...rec, id: sRef.id });
+
+  if (paymentId) {
+    try {
+      await F.updateDoc(F.doc(db, 'commissionPayments', paymentId), {
+        status: 'verified',
+        verified: true,
+        paystackRef: cleanRef || undefined,
+        verifiedAt: now,
+        settledAt: now,
+        verifiedBy: 'paystack',
+        verificationMessage: 'Payment verified with Paystack'
+      });
+      const cpIdx = sellerCommissionPayments.findIndex(cp => cp.id === paymentId);
+      if (cpIdx >= 0) {
+        sellerCommissionPayments[cpIdx] = {
+          ...sellerCommissionPayments[cpIdx],
+          status: 'verified',
+          verified: true,
+          paystackRef: cleanRef || undefined
+        };
+      }
+    } catch {}
+  }
+}
+
+async function startSellerPaystackCheckout() {
+  const s = activeSeller;
+  if (!s) return;
+  const slug = normalizePaystackSlug(settings.paystackCommissionSlug);
+  if (!slug) {
+    toast('Paystack slug not configured yet.');
+    return;
+  }
+  const verifyUrl = normalizePaystackVerifyUrl(settings.paystackVerifyUrl);
+  localStorage.setItem('neena_paystack_verify_url', verifyUrl);
+
+  let unpaid = 0;
+  const unsettled = [];
+  sellerOrders.filter(o => (o.status || 'Pending') !== 'Cancelled').forEach(o => {
+    const bd = orderSellerBreakdown(o)[s.id];
+    if (bd && !bd.settled && Number(bd.adminShare || 0) > 0) {
+      unpaid += Number(bd.adminShare);
+      unsettled.push(o);
+    }
+  });
+
+  if (unpaid <= 0) {
+    toast('You have no unpaid commission debt.');
+    return;
+  }
+
+  const reqId = 'comm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  const now = new Date().toISOString();
+  const paymentPayload = {
+    id: reqId,
+    sellerId: s.id,
+    sellerUsername: s.username,
+    sellerStoreName: s.storeName || s.username,
+    amount: Math.round(unpaid * 100) / 100,
+    orderIds: unsettled.map(o => o.id),
+    status: 'pending',
+    createdAt: now,
+    paystackSlug: slug,
+    verified: false,
+    verificationMessage: 'Awaiting Paystack checkout & verification'
+  };
+
+  try {
+    await F.setDoc(F.doc(db, 'commissionPayments', reqId), paymentPayload);
+  } catch (err) {
+    console.error('Could not save commissionPayment doc:', err);
+  }
+
+  localStorage.setItem('neena_pending_commission', JSON.stringify({
+    reqId,
+    sellerId: s.id,
+    amount: unpaid,
+    at: Date.now()
+  }));
+
+  const callbackUrl = window.location.origin + window.location.pathname + '?commission_callback=1&reqId=' + encodeURIComponent(reqId);
+  const payUrl = buildPaystackCommissionUrl({
+    slug,
+    email: s.username + '@seller.neenashop.com',
+    name: s.storeName || s.username,
+    amount: unpaid,
+    callbackUrl
+  });
+
+  const pw = 600, ph = 700;
+  const pleft = Math.max(0, Math.floor((screen.width - pw) / 2));
+  const ptop = Math.max(0, Math.floor((screen.height - ph) / 2));
+
+  localStorage.setItem('neena_comm_popup_active_' + reqId, 'true');
+  const payWin = window.open(payUrl, 'PaystackCommission', `width=${pw},height=${ph},top=${ptop},left=${pleft},scrollbars=yes`);
+
+  if (!payWin || payWin.closed) {
+    const sameTabUrl = buildPaystackCommissionUrl({
+      slug,
+      email: s.username + '@seller.neenashop.com',
+      name: s.storeName || s.username,
+      amount: unpaid,
+      callbackUrl: callbackUrl + '&same_tab=1'
+    });
+    window.location.href = sameTabUrl;
+    return;
+  }
+
+  sellerPayingCommission = true;
+  renderSeller();
+
+  const pollInterval = setInterval(async () => {
+    let verifiedRef = null;
+    let failedMsg = null;
+    try {
+      verifiedRef = localStorage.getItem('neena_comm_verified_' + reqId);
+      failedMsg = localStorage.getItem('neena_comm_failed_' + reqId);
+    } catch {}
+
+    if (verifiedRef) {
+      clearInterval(pollInterval);
+      sellerPayingCommission = false;
+      try {
+        localStorage.removeItem('neena_comm_verified_' + reqId);
+        localStorage.removeItem('neena_comm_failed_' + reqId);
+        localStorage.removeItem('neena_comm_popup_active_' + reqId);
+        localStorage.removeItem('neena_pending_commission');
+      } catch {}
+
+      toast('Payment confirmed by Paystack! Settling commission debt…');
+      await applyVerifiedCommissionPayment(s, verifiedRef, reqId);
+      await loadSellerData(s, { forceServer: true });
+      return;
+    }
+
+    if (failedMsg) {
+      clearInterval(pollInterval);
+      sellerPayingCommission = false;
+      try {
+        localStorage.removeItem('neena_comm_verified_' + reqId);
+        localStorage.removeItem('neena_comm_failed_' + reqId);
+        localStorage.removeItem('neena_comm_popup_active_' + reqId);
+      } catch {}
+      toast('Payment verification failed: ' + failedMsg);
+      renderSeller();
+      return;
+    }
+
+    if (payWin.closed) {
+      clearInterval(pollInterval);
+      sellerPayingCommission = false;
+      try {
+        localStorage.removeItem('neena_comm_popup_active_' + reqId);
+      } catch {}
+      toast('Paystack window closed. If you already paid, enter the reference below to verify.');
+      renderSeller();
+    }
+  }, 500);
+}
+
+async function verifyManualPaystackReference(rawRef) {
+  const s = activeSeller;
+  if (!s) return;
+  const cleanRef = String(rawRef || '').trim();
+  if (!cleanRef) {
+    toast('Enter the transaction reference from your Paystack receipt.');
+    return;
+  }
+  const verifyUrl = normalizePaystackVerifyUrl(settings.paystackVerifyUrl);
+  toast('Verifying reference with Paystack…');
+  const res = await verifyPaystackReference(cleanRef, verifyUrl);
+  if (res.verified) {
+    toast('Paystack payment verified! Settling commission debt…');
+    await applyVerifiedCommissionPayment(s, cleanRef);
+    await loadSellerData(s, { forceServer: true });
+  } else {
+    toast(res.message || 'Payment could not be verified by Paystack.');
+  }
 }
 
 async function markMsgsRead(msgs, role) {
@@ -2560,6 +2849,9 @@ async function loadSellerData(s, opts = {}) {
     getDocsSmart(F.query(F.collection(db, 'settlements'), F.where('sellerId', '==', s.id)), forceServer).then(snap => {
       sellerSettlements = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt));
     }).catch(() => {}),
+    getDocsSmart(F.query(F.collection(db, 'commissionPayments'), F.where('sellerId', '==', s.id)), forceServer).then(snap => {
+      sellerCommissionPayments = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }).catch(() => {}),
     getDocsSmart(F.query(F.collection(db, 'messages'), F.where('sellerId', '==', s.id)), forceServer).then(snap => {
       sellerMessages = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }).catch(() => {}),
@@ -2570,6 +2862,19 @@ async function loadSellerData(s, opts = {}) {
   sellerReviews = rawReviews
     .filter(r => r.sellerId === s.id || (r.productId && sProdIds.has(r.productId)))
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  const sameTabRaw = localStorage.getItem('neena_comm_same_tab_result');
+  if (sameTabRaw) {
+    try {
+      const parsed = JSON.parse(sameTabRaw);
+      if (parsed && parsed.verified && parsed.trxref) {
+        localStorage.removeItem('neena_comm_same_tab_result');
+        await applyVerifiedCommissionPayment(s, parsed.trxref, parsed.reqId);
+        sellerFlash = `Paystack payment verified (Ref: ${parsed.trxref}). Your commission debt has been settled!`;
+      }
+    } catch {}
+  }
+
   sellerRefreshing = false;
   if (forceServer) renderStorefront();
   if (notify) sellerFlash = sellerErrs.length ? 'Some data could not be refreshed.' : 'Data refreshed.';
@@ -2750,11 +3055,14 @@ function renderAdmin(loginErr = '') {
   const openSellerReports = adminSellerReports.filter(r => (r.status || 'open') === 'open');
   const unrepliedAdminReviews = adminReviews.filter(r => !String(r.ownerReply || '').trim()).length;
 
+  const totalPaidBySellers = computeAdminTotalPaidBySellers(sStats);
+
   let body = '';
   if (adminTab === 'Overview') {
     const recentSellerLogs = adminStockLogs.filter(l => l.actorRole === 'seller').slice(0, 5);
     body = `${pendingProds.length ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>${pendingProds.length} product${pendingProds.length === 1 ? '' : 's'} waiting for approval</strong><div style="font-size:12px;color:#b45309;margin-top:2px">Seller uploads stay hidden from customers until you approve them.</div></div><button type="button" class="btn btn-sm" style="background:#78350f;color:#fff" data-adm-go-pending>Review products</button></div>` : ''}
     ${pendingLogoSellers.length ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>${pendingLogoSellers.length} seller store logo${pendingLogoSellers.length === 1 ? '' : 's'} waiting for verification</strong><div style="font-size:12px;color:#b45309;margin-top:2px">Submitted seller logos stay off the storefront until you approve them.</div></div><button type="button" class="btn btn-sm" style="background:#78350f;color:#fff" data-adm-go-logos>Review logos</button></div>` : ''}
+    ${!normalizePaystackSlug(adminSettings.paystackCommissionSlug) ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>Paystack payment slug not configured</strong><div style="font-size:12px;color:#b45309;margin-top:2px">Configure your Paystack payment page slug in Settings so sellers can pay their commission balance online.</div></div><button type="button" class="btn btn-sm btn-outline" data-adm-tab="Settings">Open Settings</button></div>` : ''}
     <div class="stat-grid-4">
       <div class="stat-card"><small>Orders today</small><strong class="tabular">${adminOrders.filter(o => day(o.createdAt) === today).length}</strong></div>
       <div class="stat-card"><small>Waiting to confirm</small><strong class="tabular">${pending.length}</strong></div>
@@ -2762,9 +3070,13 @@ function renderAdmin(loginErr = '') {
       <div class="stat-card"><small>Money collected</small><strong class="tabular">${money(sum(live.filter(o => o.paid)))}</strong></div>
       <div class="stat-card"><small>Still to collect</small><strong class="tabular">${money(sum(live.filter(o => !o.paid)))}</strong></div>
       <div class="stat-card"><small>Low or out of stock</small><strong class="tabular">${lowItems.length}</strong></div>
-      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:${sStats.totalUnpaidShare > 0 ? '#92400e' : 'inherit'}">${money(sStats.totalUnpaidShare)}</strong></div>
-      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(sStats.totalSettledShare)}</strong></div>
+      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Debt owed by sellers (unpaid)</small><strong class="tabular" style="color:${sStats.totalUnpaidShare > 0 ? '#92400e' : 'inherit'}">${money(sStats.totalUnpaidShare)}</strong></div>
+      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Amount paid by sellers</small><strong class="tabular" style="color:#065f46">${money(totalPaidBySellers)}</strong></div>
     </div>
+    ${adminSettlements.length ? `<div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 10px"><h2 style="font-size:16px">Recent commission payments received from sellers</h2><button type="button" class="btn btn-outline btn-sm" data-adm-tab="Sellers">${money(totalPaidBySellers)} collected · View sellers</button></div>
+      <div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Seller</th><th class="num">Amount paid</th><th>Method / Ref</th><th class="num">Date</th></tr></thead><tbody>
+      ${adminSettlements.slice(0, 5).map(r => `<tr><td style="font-weight:600">${esc(r.sellerUsername)}</td><td class="num tabular" style="font-weight:700;color:var(--ok)">${money(r.amount)}</td><td style="font-size:12px">${r.paystackVerified ? `<span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:10px;margin-right:4px">Paystack verified</span>` : ''}${r.paystackRef ? `<span style="font-family:monospace;color:#0f766e">${esc(r.paystackRef)}</span>` : esc(r.note || 'Admin settlement')}</td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(r.settledAt)}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
     ${recentSellerLogs.length ? `<div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 10px"><h2 style="font-size:16px">Recent seller stock updates</h2><button type="button" class="btn btn-outline btn-sm" data-adm-tab="Sellers">View sellers</button></div>
       <div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Seller</th><th>Product</th><th class="num">Change</th><th class="num">New stock</th><th class="num">Date</th></tr></thead><tbody>
       ${recentSellerLogs.map(l => `<tr><td style="font-weight:600;color:#115e59">${esc(l.actorName)}</td><td>${esc(l.productName)}</td><td class="num tabular" style="font-weight:600;color:${l.delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${l.delta >= 0 ? '+' : ''}${l.delta}</td><td class="num tabular">${esc(l.newStock)}</td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(l.createdAt)}</td></tr>`).join('')}
@@ -2831,6 +3143,17 @@ function renderAdmin(loginErr = '') {
     <div style="margin-bottom:14px;max-width:340px"><input class="input" id="adm-rev-search" type="text" inputmode="search" placeholder="Search customer, review, or product…" value="${esc(admRevSearch)}"></div>
     <div id="adm-rev-list">${adminReviewsListHtml()}</div>`;
   } else if (adminTab === 'Sellers') {
+    const qSeller = String(admSellerSearch || '').toLowerCase().trim();
+    const visibleSellers = adminSellers.filter(s => {
+      if (!qSeller) return true;
+      const stName = String(s.storeName || '').toLowerCase();
+      const uName = String(s.username || '').toLowerCase();
+      const ph = String(s.phone || '').toLowerCase();
+      const cats = Array.isArray(s.categories) ? s.categories.join(' ').toLowerCase() : '';
+      const act = s.active ? 'active' : 'suspended';
+      return stName.includes(qSeller) || uName.includes(qSeller) || ph.includes(qSeller) || cats.includes(qSeller) || act.includes(qSeller);
+    });
+
     body = `<div class="admin-bar" style="justify-content:space-between">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn btn-primary" data-adm-seller="">+ Add seller</button>
@@ -2840,12 +3163,38 @@ function renderAdmin(loginErr = '') {
       </div>
       <span style="font-size:12px;color:var(--muted)">Sellers sign in by adding <code style="font-family:monospace;font-weight:700;color:var(--ink)">#seller</code> to your domain URL.</span>
     </div>
+    <div style="margin:12px 0 16px;display:flex;align-items:center;gap:8px;max-width:400px">
+      <input class="input" id="adm-seller-search" type="search" placeholder="Search sellers by store, username, phone, category…" value="${esc(admSellerSearch)}">
+      ${admSellerSearch ? `<button type="button" class="btn btn-outline btn-sm" data-adm-seller-clear-search>Clear</button>` : ''}
+    </div>
+    ${!normalizePaystackSlug(adminSettings.paystackCommissionSlug) ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>Paystack payment slug not configured</strong><div style="font-size:12px;color:#b45309;margin-top:2px">Configure your Paystack payment page slug in Settings so sellers can pay their commission balance online.</div></div><button type="button" class="btn btn-sm btn-outline" data-adm-tab="Settings">Open Settings</button></div>` : ''}
     <div class="stat-grid-4">
       <div class="stat-card"><small>Active sellers</small><strong class="tabular">${adminSellers.filter(s => s.active).length}</strong></div>
       <div class="stat-card"><small>Total seller sales</small><strong class="tabular">${money(sStats.totalSellerGross)}</strong></div>
-      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:#92400e">${money(sStats.totalUnpaidShare)}</strong></div>
-      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(sStats.totalSettledShare)}</strong></div>
+      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Debt owed by sellers (unpaid)</small><strong class="tabular" style="color:${sStats.totalUnpaidShare > 0 ? '#92400e' : 'inherit'}">${money(sStats.totalUnpaidShare)}</strong></div>
+      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Amount paid by sellers</small><strong class="tabular" style="color:#065f46">${money(totalPaidBySellers)}</strong></div>
     </div>
+    ${(() => {
+      const pendingCP = (adminCommissionPayments || []).filter(cp => cp.status === 'pending');
+      if (!pendingCP.length) return '';
+      return `<div class="panel" style="max-width:100%;margin-bottom:20px;background:#f0fdfa;border-color:#99f6e4;padding:16px">
+        <div style="margin-bottom:10px"><strong style="font-size:14px;color:#134e4a">Pending Paystack commission verifications (${pendingCP.length})</strong><div style="font-size:12px;color:#115e59;margin-top:2px">Verify with Paystack or mark settled once confirmed. Debt stays open until verified.</div></div>
+        <div style="display:grid;gap:8px">
+          ${pendingCP.map(cp => `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #99f6e4;border-radius:8px;padding:10px 12px">
+            <div style="min-width:0;flex:1">
+              <strong style="font-size:13px">${esc(cp.sellerStoreName || cp.sellerUsername || 'Seller')}</strong>
+              <span class="tabular" style="font-weight:700;color:#0f766e;margin-left:8px">${money(cp.amount)}</span>
+              ${cp.paystackRef ? `<div style="font-size:11px;font-family:monospace;color:#115e59;margin-top:2px">Ref: ${esc(cp.paystackRef)}</div>` : `<div style="font-size:11px;color:var(--muted);margin-top:2px">No Paystack ref submitted yet</div>`}
+              <div style="font-size:11px;color:var(--muted)" class="tabular">${day(cp.createdAt)} · ${(cp.orderIds || []).length} order(s)</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${cp.paystackRef ? `<button type="button" class="btn btn-teal btn-sm" ${adminCommBusyId === cp.id ? 'disabled' : ''} data-adm-comm-verify="${esc(cp.id)}">${adminCommBusyId === cp.id ? 'Verifying…' : 'Verify Paystack'}</button>` : ''}
+              <button type="button" class="btn btn-sm" style="background:#047857;color:#fff" ${adminCommBusyId === cp.id ? 'disabled' : ''} data-adm-comm-settle="${esc(cp.id)}">Mark settled</button>
+            </div>
+          </div>`).join('')}
+        </div>
+      </div>`;
+    })()}
     ${pendingLogoSellers.length ? `<div class="panel" style="max-width:100%;margin-bottom:20px;background:#fffbeb;border-color:#fde68a;padding:16px">
       <div style="margin-bottom:10px"><strong style="font-size:14px;color:#78350f">Pending store logo verification (${pendingLogoSellers.length})</strong><div style="font-size:12px;color:#92400e;margin-top:2px">Approve a submitted logo to publish it on the seller's store page, or reject with reason(s).</div></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px">
@@ -2863,8 +3212,8 @@ function renderAdmin(loginErr = '') {
         </div>`).join('')}
       </div>
     </div>` : ''}
-    ${adminSellers.length ? `<div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Seller</th><th>Status</th><th class="num">Rate</th><th class="num">Delivery</th><th class="num">Products</th><th class="num">Sales</th><th class="num">Share (unpaid)</th><th class="num">Share (paid)</th><th class="num">Actions</th></tr></thead><tbody>
-      ${adminSellers.map(s => {
+    ${adminSellers.length ? (visibleSellers.length ? `<div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Seller</th><th>Status</th><th class="num">Rate</th><th class="num">Delivery</th><th class="num">Products</th><th class="num">Sales</th><th class="num">Debt (unpaid)</th><th class="num">Amount paid</th><th class="num">Actions</th></tr></thead><tbody>
+      ${visibleSellers.map(s => {
         const st = sStats.bySeller[s.id] || { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
         const delText = s.deliveryFee === undefined || s.deliveryFee === null ? '<span style="color:var(--muted)">Default</span>' : Number(s.deliveryFee) === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(s.deliveryFee);
         const lSt = sellerLogoStatusOf(s);
@@ -2876,6 +3225,9 @@ function renderAdmin(loginErr = '') {
           : lSt === 'rejected'
           ? `<div style="font-size:11px;font-weight:600;color:#be123c;margin-top:3px">Logo rejected${s.logoRejectionReason ? `: ${esc(s.logoRejectionReason)}` : ''}</div>`
           : '';
+        const sellerSettledFromRecs = (adminSettlements || []).filter(r => r.sellerId === s.id).reduce((sum, r) => sum + Number(r.amount || 0), 0);
+        const effectiveSettledShare = Math.max(st.settledShare || 0, sellerSettledFromRecs);
+        const hasPaystackVerified = (adminSettlements || []).some(r => r.sellerId === s.id && (r.paystackVerified || r.paystackRef));
         return `<tr>
           <td><div style="display:flex;align-items:flex-start;gap:10px">${lPrev ? `<img src="${esc(lPrev)}" alt="${esc(sellerDisplayNameOf(s))} logo" style="width:38px;height:38px;border-radius:6px;border:1px solid var(--border);object-fit:contain;background:#fff;padding:2px;flex-shrink:0;margin-top:2px">` : ''}<div><strong>${esc(sellerDisplayNameOf(s))}</strong>${s.storeName ? `<div style="font-size:11px;color:var(--muted)">@${esc(s.username)}</div>` : ''}${s.selfRegistered ? `<span class="badge badge-muted" style="margin-top:3px;font-size:10px">Self-signup</span>` : ''}<div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button><button type="button" style="border:0;background:none;padding:0;color:var(--ink-2);font-size:11px;font-weight:600;cursor:pointer" data-qr-title="${esc(sellerDisplayNameOf(s) + ' on NEENA Shop')}" data-qr-url="${esc(sellerPageUrl(s))}">QR &amp; Share</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>${Array.isArray(s.categories) && s.categories.length ? `<div style="font-size:11px;color:var(--ink-2);margin-top:3px;max-width:260px;white-space:normal"><span style="color:var(--muted);font-weight:600">Categories:</span> ${esc(s.categories.join(', '))}</div>` : ''}${lNote}</div></div></td>
           <td><span style="font-size:12px;font-weight:600;color:${s.active ? 'var(--ok)' : 'var(--muted)'}"><span class="status-dot" style="background:${s.active ? '#10b981' : '#94a3b8'}"></span>${s.active ? 'Active' : 'Suspended'}</span></td>
@@ -2883,8 +3235,8 @@ function renderAdmin(loginErr = '') {
           <td class="num tabular" style="font-size:12px;white-space:nowrap">${delText}</td>
           <td class="num tabular">${st.productsCount}</td>
           <td class="num tabular" style="font-weight:600;white-space:nowrap">${money(st.grossSales)}</td>
-          <td class="num tabular" style="font-weight:700;color:#b45309;white-space:nowrap">${money(st.unpaidShare)}</td>
-          <td class="num tabular" style="color:var(--ok);white-space:nowrap">${money(st.settledShare)}</td>
+          <td class="num tabular" style="white-space:nowrap">${st.unpaidShare > 0 ? `<span style="font-weight:700;color:#b45309">${money(st.unpaidShare)}</span>` : effectiveSettledShare > 0 ? `<span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px">✓ Settled</span>` : `<span style="color:var(--muted)">${money(0)}</span>`}</td>
+          <td class="num tabular" style="color:var(--ok);font-weight:600;white-space:nowrap"><div>${money(effectiveSettledShare)}</div>${hasPaystackVerified ? `<span class="badge" style="background:#ccfbf1;color:#0f766e;border:1px solid #99f6e4;font-size:10px;margin-top:2px;display:inline-block">Paystack verified</span>` : ''}</td>
           <td class="num" style="white-space:nowrap">
             ${lSt === 'pending' ? `<button type="button" class="btn btn-sm" style="background:#047857;color:#fff;margin-right:4px" data-adm-logo-approve="${esc(s.id)}">Approve logo</button><button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:4px" data-adm-logo-reject="${esc(s.id)}">Reject logo</button>` : (lSt === 'approved' && validImg(s.logoUrl)) ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:4px" data-adm-logo-reject="${esc(s.id)}">Reject logo</button>` : ''}
             ${st.unpaidShare > 0 ? `<button type="button" class="btn btn-teal btn-sm" data-adm-settle="${esc(s.id)}" style="margin-right:4px">Mark paid</button>` : ''}
@@ -2895,7 +3247,7 @@ function renderAdmin(loginErr = '') {
           </td>
         </tr>`;
       }).join('')}
-    </tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:24px"><p>No sellers yet. Click <strong>+ Add seller</strong> to create a seller account.</p></div>`}
+    </tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:24px"><p>No sellers match "${esc(admSellerSearch)}". <button type="button" class="btn btn-outline btn-sm" data-adm-seller-clear-search style="margin-left:8px">Clear search</button></p></div>`) : `<div class="empty-state" style="margin-top:0;margin-bottom:24px"><p>No sellers yet. Click <strong>+ Add seller</strong> to create a seller account.</p></div>`}
     <div style="margin-bottom:24px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -2940,8 +3292,8 @@ function renderAdmin(loginErr = '') {
       <div><h2 style="font-size:16px;margin-bottom:10px">Stock activity log</h2>
         ${adminStockLogs.length ? `<div class="table-wrap"><table><thead><tr><th>By</th><th>Product</th><th class="num">Delta</th><th class="num">Date</th></tr></thead><tbody>${adminStockLogs.slice(0, 20).map(l => `<tr><td style="font-size:12px;font-weight:600;color:${l.actorRole === 'seller' ? '#115e59' : 'var(--muted)'}">${esc(l.actorName)}</td><td><strong>${esc(l.productName)}</strong>${l.note ? `<div style="font-size:11px;color:var(--muted)">${esc(l.note)}</div>` : ''}</td><td class="num tabular" style="white-space:nowrap"><span style="font-weight:700;color:${l.delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${l.delta >= 0 ? '+' : ''}${l.delta}</span> <span style="font-size:11px;color:var(--muted)">(${esc(l.newStock)})</span></td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(l.createdAt)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock updates appear here.</p></div>`}
       </div>
-      <div><h2 style="font-size:16px;margin-bottom:10px">Settlement history</h2>
-        ${adminSettlements.length ? `<div class="table-wrap"><table><thead><tr><th>Seller</th><th class="num">Amount</th><th class="num">Orders</th><th class="num">Date</th></tr></thead><tbody>${adminSettlements.slice(0, 20).map(r => `<tr><td><strong>${esc(r.sellerUsername)}</strong>${r.note ? `<div style="font-size:11px;color:var(--muted)">${esc(r.note)}</div>` : ''}</td><td class="num tabular" style="font-weight:700;color:var(--ok)">${money(r.amount)}</td><td class="num tabular">${(r.orderIds || []).length}</td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(r.settledAt)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Settled payments appear here.</p></div>`}
+      <div><h2 style="font-size:16px;margin-bottom:10px">Seller commission payments &amp; settlement history</h2>
+        ${adminSettlements.length ? `<div class="table-wrap"><table><thead><tr><th>Seller</th><th class="num">Amount paid</th><th class="num">Orders</th><th class="num">Date</th></tr></thead><tbody>${adminSettlements.slice(0, 25).map(r => `<tr><td><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>${esc(r.sellerUsername)}</strong>${r.paystackVerified ? `<span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:10px">Paystack verified</span>` : ''}</div>${r.paystackRef ? `<div style="font-size:11px;font-family:monospace;color:#0f766e">Ref: ${esc(r.paystackRef)}</div>` : ''}${r.note && (!r.paystackRef || !r.note.includes(r.paystackRef)) ? `<div style="font-size:11px;color:var(--muted)">${esc(r.note)}</div>` : ''}</td><td class="num tabular" style="font-weight:700;color:var(--ok)">${money(r.amount)}</td><td class="num tabular">${(r.orderIds || []).length}</td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(r.settledAt)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Settled admin share payments and seller Paystack receipts appear here.</p></div>`}
       </div>
     </div>`;
   } else if (adminTab === 'Messages') {
@@ -3026,6 +3378,24 @@ function renderAdmin(loginErr = '') {
       <div class="field"><label>Default admin share on seller sales (%)</label><input class="input tabular" id="adm-set-comm-inp" name="defaultCommissionRate" type="number" min="0" max="100" step="any" value="${esc(defaultCommRate())}"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Used as the default percentage when creating new sellers.</small>${adminSellers.length ? `<label style="display:flex;align-items:flex-start;gap:8px;margin-top:8px;font-size:12px;font-weight:400;color:var(--ink-2);cursor:pointer"><input type="checkbox" id="adm-set-apply-all" name="applyShareToAll" style="margin-top:2px"><span>Also apply this percentage to all <strong>${adminSellers.length}</strong> existing seller${adminSellers.length === 1 ? '' : 's'} &amp; their products when saving</span></label>` : ''}</div>
       <div class="field"><label>Footer copyright year</label><input class="input tabular" name="copyrightYear" maxlength="20" placeholder="2027" value="${esc(copyYear(adminSettings))}"></div>
       <div class="field"><label>Shop notice (shown in announcement bar)</label><input class="input" name="notice" type="text" value="${esc(adminSettings.notice ?? '')}"></div>
+      <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:14px;margin-bottom:14px">
+        <h3 style="font-size:14px;color:#134e4a;margin-bottom:4px;font-weight:700">Paystack commission payments</h3>
+        <p style="font-size:12px;color:#115e59;margin-bottom:10px">Sellers pay their admin commission balance using your Paystack payment page slug. Payment verification runs before debt is cleared.</p>
+        <div class="field" style="margin-bottom:10px">
+          <label>Paystack payment page slug</label>
+          <div style="display:flex;align-items:center;background:#fff;border:1px solid var(--border);border-radius:6px;overflow:hidden">
+            <span style="padding:0 10px;font-size:12px;color:var(--muted);background:#f8fafc;border-right:1px solid var(--border)">paystack.shop/pay/</span>
+            <input class="input" style="border:0;border-radius:0" name="paystackCommissionSlug" id="adm-set-ps-slug" placeholder="e.g. neena-commission" value="${esc(adminSettings.paystackCommissionSlug || '')}">
+          </div>
+          <small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">From Paystack Dashboard → Payment Pages.</small>
+          ${adminSettings.paystackCommissionSlug ? `<div style="font-size:12px;margin-top:5px"><span style="color:var(--muted)">Preview:</span> <a href="https://paystack.shop/pay/${esc(normalizePaystackSlug(adminSettings.paystackCommissionSlug))}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600">https://paystack.shop/pay/${esc(normalizePaystackSlug(adminSettings.paystackCommissionSlug))} ↗</a></div>` : ''}
+        </div>
+        <div class="field">
+          <label>Backend verification endpoint</label>
+          <input class="input" name="paystackVerifyUrl" id="adm-set-ps-verify" placeholder="${DEFAULT_PAYSTACK_VERIFY_URL}" value="${esc(adminSettings.paystackVerifyUrl || '')}">
+          <small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Endpoint verifying transaction references with Paystack before clearing debt.</small>
+        </div>
+      </div>
       <button type="submit" class="btn btn-primary">Save settings</button></form>
       <div class="panel"><h2 style="font-size:16px;margin-bottom:6px">Categories</h2>
         <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Add extra categories to show in the storefront and when adding products.</p>
@@ -3887,6 +4257,70 @@ $('#admin-view').addEventListener('click', async e => {
   }
   if (e.target.closest('[data-adm-go-pending]')) { admProdFilter = 'pending'; adminTab = 'Products'; adminFlash = ''; renderAdmin(); return; }
   if (e.target.closest('[data-adm-go-logos]')) { adminTab = 'Sellers'; adminFlash = ''; renderAdmin(); return; }
+  if (e.target.closest('[data-adm-seller-clear-search]')) { admSellerSearch = ''; renderAdmin(); return; }
+  const commVerifyBtn = e.target.closest('[data-adm-comm-verify]');
+  const commSettleBtn = e.target.closest('[data-adm-comm-settle]');
+  if (commVerifyBtn || commSettleBtn) {
+    const isVerify = Boolean(commVerifyBtn);
+    const cpId = (commVerifyBtn || commSettleBtn).dataset[isVerify ? 'admCommVerify' : 'admCommSettle'];
+    const cp = adminCommissionPayments.find(x => x.id === cpId);
+    if (!cp) return;
+    const seller = adminSellers.find(s => s.id === cp.sellerId) || { id: cp.sellerId, username: cp.sellerUsername || 'Seller', storeName: cp.sellerStoreName };
+    adminCommBusyId = cp.id; renderAdmin();
+    try {
+      if (isVerify) {
+        if (!cp.paystackRef) { adminErrors = ['No Paystack reference found on this payment.']; return; }
+        const check = await verifyPaystackReference(cp.paystackRef, normalizePaystackVerifyUrl(adminSettings.paystackVerifyUrl));
+        if (!check.verified) {
+          adminErrors = [check.message || 'Paystack returned payment not verified.'];
+          return;
+        }
+      }
+      const now = new Date().toISOString();
+      const targetOrders = adminOrders.filter(o => (cp.orderIds || []).includes(o.id));
+      const settledIds = [];
+      let calcAmount = 0;
+      for (const o of targetOrders) {
+        const bd = { ...orderSellerBreakdown(o) };
+        if (bd[seller.id] && !bd[seller.id].settled) {
+          calcAmount += Number(bd[seller.id].adminShare || 0);
+          bd[seller.id] = { ...bd[seller.id], settled: true, settledAt: now, ...(cp.paystackRef ? { paystackRef: cp.paystackRef } : {}) };
+          await F.updateDoc(F.doc(db, 'orders', o.id), { sellerSettlements: bd });
+          o.sellerSettlements = bd;
+          settledIds.push(o.id);
+        }
+      }
+      const finalAmt = Math.round((calcAmount > 0 ? calcAmount : Number(cp.amount || 0)) * 100) / 100;
+      const rec = {
+        sellerId: seller.id,
+        sellerUsername: seller.username,
+        amount: finalAmt,
+        orderIds: settledIds.length ? settledIds : (cp.orderIds || []),
+        settledAt: now,
+        note: isVerify ? `Paystack verified (${cp.paystackRef})` : `Settled by admin${cp.paystackRef ? ` (${cp.paystackRef})` : ''}`,
+        ...(cp.paystackRef ? { paystackRef: cp.paystackRef, paystackVerified: isVerify } : {}),
+        paidBy: isVerify ? 'seller' : 'admin',
+        commissionPaymentId: cp.id
+      };
+      const sRef = await F.addDoc(F.collection(db, 'settlements'), rec);
+      adminSettlements.unshift({ ...rec, id: sRef.id });
+      await F.updateDoc(F.doc(db, 'commissionPayments', cp.id), {
+        status: 'verified',
+        verified: true,
+        verifiedAt: now,
+        settledAt: now,
+        verifiedBy: isVerify ? 'paystack' : 'admin',
+        verificationMessage: isVerify ? 'Payment verified with Paystack' : 'Verified and settled by admin'
+      }).catch(() => {});
+      cp.status = 'verified'; cp.verified = true; cp.verifiedAt = now; cp.settledAt = now;
+      adminFlash = `Commission payment of ${money(finalAmt)} for ${seller.storeName || seller.username} verified and settled.`;
+    } catch (err) {
+      adminErrors = [err?.message || 'Could not verify commission payment.'];
+    } finally {
+      adminCommBusyId = ''; renderAdmin();
+    }
+    return;
+  }
   const apF = e.target.closest('[data-adm-ap-filter]'); if (apF) { admProdFilter = apF.dataset.admApFilter; renderAdmin(); return; }
   const apLogoBtn = e.target.closest('[data-adm-logo-approve]');
   if (apLogoBtn) {
@@ -4408,6 +4842,17 @@ $('#admin-view').addEventListener('input', e => {
   if (name === 'subject' && e.target.closest('#adm-reply-form')) { adminReplySubject = value; return; }
   if (name === 'body' && e.target.closest('#adm-reply-form')) { adminReplyBody = value; return; }
   if (id === 'adm-rev-search') { admRevSearch = value; const box = $('#adm-rev-list'); if (box) box.innerHTML = adminReviewsListHtml(); return; }
+  if (id === 'adm-seller-search') {
+    const pos = e.target.selectionStart;
+    admSellerSearch = value;
+    renderAdmin();
+    const inp = $('#adm-seller-search');
+    if (inp) {
+      inp.focus();
+      try { if (typeof pos === 'number') inp.setSelectionRange(pos, pos); } catch {}
+    }
+    return;
+  }
   if (id === 'ao-search') oSearch = value;
   else if (id === 'ao-from') oFrom = value;
   else if (id === 'ao-to') oTo = value;
@@ -5014,7 +5459,10 @@ document.addEventListener('submit', async e => {
     const rawRate = String(d.defaultCommissionRate ?? '').trim();
     const normRate = rawRate !== '' && isFinite(Number(rawRate)) ? Math.max(0, Math.min(100, Math.round(Number(rawRate) * 100) / 100)) : defaultCommRate();
     const normCopyYear = String(d.copyrightYear ?? '').trim() || DEFAULT_COPYRIGHT_YEAR;
-    const merged = { ...d, defaultCommissionRate: normRate, copyrightYear: normCopyYear, customCategories: adminSettings.customCategories || [] };
+    const normSlug = normalizePaystackSlug(d.paystackCommissionSlug);
+    const normVerify = normalizePaystackVerifyUrl(d.paystackVerifyUrl);
+    try { localStorage.setItem('neena_paystack_verify_url', normVerify); } catch {}
+    const merged = { ...d, defaultCommissionRate: normRate, copyrightYear: normCopyYear, paystackCommissionSlug: normSlug, paystackVerifyUrl: normVerify, customCategories: adminSettings.customCategories || [] };
     try {
       await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
       adminSettings = merged; settings = { ...settings, ...merged };
@@ -5515,17 +5963,52 @@ function renderSeller(loginErr = '') {
         <button type="submit" class="btn btn-primary">Send</button>
       </form>
     </div>`;
-  } else if (sellerTab === 'Payouts') {
-    body = `<div class="stat-grid-4">
+  } else if (sellerTab === 'Payouts' || sellerTab === 'Payments') {
+    body = `<div class="admin-bar" style="justify-content:space-between">
+      <div>
+        <h2 style="font-size:18px">Payments &amp; admin commission</h2>
+        <p style="font-size:12px;color:var(--muted)">Review sales breakdown, pay admin commission via Paystack, and view settlement receipts.</p>
+      </div>
+    </div>
+    <div class="stat-grid-4">
       <div class="stat-card"><small>Total gross sales</small><strong class="tabular">${money(totalGross)}</strong></div>
       <div class="stat-card" style="border-color:#99f6e4;background:#f0fdfa"><small style="color:#115e59">Your net (${100 - rate}%)</small><strong class="tabular" style="color:#115e59">${money(totalNet)}</strong></div>
-      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:#92400e">${money(unpaidShare)}</strong></div>
+      <div class="stat-card" style="border-color:${unpaidShare > 0 ? '#fde68a' : '#a7f3d0'};background:${unpaidShare > 0 ? '#fffbeb' : '#ecfdf5'}">
+        <small style="color:${unpaidShare > 0 ? '#92400e' : '#065f46'}">Amount owed (debt)</small>
+        <strong class="tabular" style="color:${unpaidShare > 0 ? '#92400e' : '#065f46'}">${money(unpaidShare)}</strong>
+        ${unpaidShare === 0 && (settledShare > 0 || sellerSettlements.length > 0)
+          ? `<div style="margin-top:4px"><span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px;font-weight:700">✓ Debt settled</span></div>`
+          : ''
+        }
+      </div>
       <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(settledShare)}</strong></div>
     </div>
+    ${unpaidShare > 0 ? `<div class="panel" style="background:#f0fdfa;border-color:#99f6e4;margin:16px 0;padding:18px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div style="max-width:540px">
+          <h3 style="font-size:16px;color:#134e4a;margin-bottom:4px;font-weight:700">Pay admin commission via Paystack</h3>
+          <p style="font-size:13px;color:#115e59;margin-bottom:8px">Pay your ${rate}% admin commission securely using Paystack (Mobile Money or card). Your debt is automatically marked settled once Paystack confirms payment.</p>
+          <div style="font-size:13px;color:var(--ink-2)">Amount owed (debt): <strong style="color:#92400e;font-size:15px">${money(unpaidShare)}</strong></div>
+        </div>
+        <div>
+          ${!normalizePaystackSlug(settings.paystackCommissionSlug)
+            ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;font-size:12px;padding:8px 12px">Admin has not configured the Paystack payment slug yet. Contact admin to enable online commission payments.</div>`
+            : `<button type="button" class="btn btn-primary" id="btn-pay-seller-commission" ${sellerPayingCommission ? 'disabled' : ''} style="background:#0f766e;border-color:#0d9488">
+                ${sellerPayingCommission ? 'Awaiting Paystack verification…' : `Pay ${money(unpaidShare)} via Paystack →`}
+              </button>`
+          }
+        </div>
+      </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid #ccfbf1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">
+        <span style="color:#115e59">Already paid on Paystack?</span>
+        <input class="input" id="sel-manual-trxref" placeholder="Enter reference (e.g. T123456789)" style="width:230px;height:34px;font-size:12px;padding:4px 8px">
+        <button type="button" class="btn btn-teal btn-sm" id="btn-verify-manual-trxref">Verify reference</button>
+      </div>
+    </div>` : ''}
     <h2 style="font-size:15px;margin:16px 0 8px">Unsettled orders (${unsettledOrders.length})</h2>
-    ${unsettledOrders.length ? `<div class="table-wrap" style="margin-bottom:20px"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Gross</th><th class="num">Admin due</th><th class="num">Your net</th></tr></thead><tbody>${unsettledOrders.map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}</td><td>${esc(o.customer?.name || '—')}</td><td class="num tabular">${money(m.gross)}</td><td class="num tabular" style="color:#b45309;font-weight:700">${money(m.adminShare)}</td><td class="num tabular" style="color:#0f766e">${money(m.sellerNet)}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:20px;padding:24px"><p>No unpaid admin share balance right now.</p></div>`}
+    ${unsettledOrders.length ? `<div class="table-wrap" style="margin-bottom:20px"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Gross</th><th class="num">Admin due</th><th class="num">Your net</th></tr></thead><tbody>${unsettledOrders.map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}</td><td>${esc(o.customer?.name || '—')}</td><td class="num tabular">${money(m.gross)}</td><td class="num tabular" style="color:#b45309;font-weight:700">${money(m.adminShare)}</td><td class="num tabular" style="color:#0f766e">${money(m.sellerNet)}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:20px;padding:24px"><p>No unpaid admin share balance right now. All debts settled!</p></div>`}
     <h2 style="font-size:15px;margin-bottom:8px">Settlement history</h2>
-    ${sellerSettlements.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th class="num">Amount settled</th><th>Orders</th><th>Note</th></tr></thead><tbody>${sellerSettlements.map(r => `<tr><td class="tabular">${readableDate(r.settledAt)}</td><td class="num tabular" style="color:var(--ok);font-weight:700">${money(r.amount)}</td><td>${(r.orderIds || []).length}</td><td>${esc(r.note || '—')}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>No settled payments yet.</p></div>`}`;
+    ${sellerSettlements.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th class="num">Amount settled</th><th>Orders</th><th>Note</th></tr></thead><tbody>${sellerSettlements.map(r => `<tr><td class="tabular">${readableDate(r.settledAt)}</td><td class="num tabular" style="color:var(--ok);font-weight:700"><div>${money(r.amount)}</div>${r.paystackVerified ? `<span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:10px;margin-top:2px;display:inline-block">Paystack verified</span>` : ''}</td><td>${(r.orderIds || []).length}</td><td>${r.paystackRef ? `<div style="font-size:11px;font-family:monospace;color:#0f766e">Ref: ${esc(r.paystackRef)}</div>` : ''}${r.note && (!r.paystackRef || !r.note.includes(r.paystackRef)) ? `<div style="font-size:12px;color:var(--muted)">${esc(r.note)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>No settled payments yet.</p></div>`}`;
   } else if (sellerTab === 'Settings') {
     const defFee = feeNum(), curFee = s.deliveryFee !== undefined && s.deliveryFee !== null ? Number(s.deliveryFee) : defFee;
     const pubName = sellerDisplayNameOf(s);
@@ -5676,6 +6159,12 @@ $('#seller-view').addEventListener('click', async e => {
   const sRevF = e.target.closest('[data-sel-rev-filter]'); if (sRevF) { selRevFilter = sRevF.dataset.selRevFilter || 'all'; renderSeller(); return; }
   const sRevEdit = e.target.closest('[data-sel-rev-edit]'); if (sRevEdit) { selReplyRevId = sRevEdit.dataset.selRevEdit || ''; renderSeller(); return; }
   if (e.target.closest('[data-sel-rev-cancel]')) { selReplyRevId = ''; renderSeller(); return; }
+  if (e.target.closest('#btn-pay-seller-commission')) { await startSellerPaystackCheckout(); return; }
+  if (e.target.closest('#btn-verify-manual-trxref')) {
+    const refInput = $('#sel-manual-trxref');
+    await verifyManualPaystackReference(refInput ? refInput.value : '');
+    return;
+  }
   if (e.target.closest('[data-sel-refresh]') && activeSeller) { await loadSellerData(activeSeller, { forceServer: true, notify: true }); return; }
   if (e.target.closest('[data-sel-reset-store-name]') && activeSeller) {
     try {
@@ -5863,7 +6352,94 @@ function syncRoute() {
 window.addEventListener('hashchange', () => { syncStoreUrlState(); syncRoute(); renderStorefront(); });
 window.addEventListener('popstate', () => { syncStoreUrlState(); syncRoute(); renderStorefront(); });
 
+function runCommissionCallbackOverlayIfNeeded() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('commission_callback') !== '1') return false;
+  const reqId = (params.get('reqId') || '').trim();
+  const trxref = (params.get('trxref') || params.get('reference') || '').trim();
+  const sameTab = params.get('same_tab') === '1';
+  const popupActive = Boolean(window.opener) || (Boolean(reqId) && Boolean(localStorage.getItem('neena_comm_popup_active_' + reqId)));
+  const popupMode = !sameTab && popupActive;
+  const storedVerifyUrl = localStorage.getItem('neena_paystack_verify_url') || '';
+
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:20px;font-family:inherit';
+  ov.innerHTML = `<div style="max-width:420px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;text-align:center;box-shadow:0 12px 32px rgba(15,23,42,.08)">
+    <div id="ps-cb-icon" style="width:48px;height:48px;margin:0 auto 14px;border-radius:999px;background:#f0fdfa;color:#0f766e;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700">…</div>
+    <h2 id="ps-cb-title" style="font-size:18px;color:#0f172a;margin-bottom:6px">Verifying payment</h2>
+    <p id="ps-cb-msg" style="font-size:14px;color:#475569;margin-bottom:10px">Verifying your Paystack commission payment…</p>
+    ${trxref ? `<div style="font-family:monospace;font-size:12px;color:#0f766e;background:#f0fdfa;padding:6px 10px;border-radius:6px;display:inline-block;margin-bottom:16px">Ref: ${esc(trxref)}</div>` : ''}
+    <div id="ps-cb-actions" style="margin-top:12px"></div>
+  </div>`;
+  document.body.appendChild(ov);
+
+  const setState = (state, msg) => {
+    const ic = ov.querySelector('#ps-cb-icon');
+    const ti = ov.querySelector('#ps-cb-title');
+    const ms = ov.querySelector('#ps-cb-msg');
+    const ac = ov.querySelector('#ps-cb-actions');
+    if (ms) ms.textContent = msg;
+    if (state === 'verified') {
+      if (ic) { ic.style.background = '#ecfdf5'; ic.style.color = '#047857'; ic.textContent = '✓'; }
+      if (ti) ti.textContent = 'Payment verified';
+      if (ac) ac.innerHTML = `<button type="button" id="ps-cb-done" style="background:#0f766e;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer">${popupMode ? 'Close window' : 'Return to Payments'}</button>`;
+    } else {
+      if (ic) { ic.style.background = '#ffe4e6'; ic.style.color = '#be123c'; ic.textContent = '!'; }
+      if (ti) ti.textContent = 'Verification failed';
+      if (ac) ac.innerHTML = `<button type="button" id="ps-cb-done" style="background:#0f172a;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer">${popupMode ? 'Close window' : 'Back to Seller Portal'}</button>`;
+    }
+    const btn = ov.querySelector('#ps-cb-done');
+    if (btn) btn.addEventListener('click', () => {
+      if (popupMode) { try { window.close(); } catch {} }
+      else location.replace(location.pathname + '#seller');
+    });
+  };
+
+  if (!trxref) {
+    setState('failed', 'No Paystack transaction reference was returned.');
+    return true;
+  }
+
+  verifyPaystackReference(trxref, storedVerifyUrl).then(res => {
+    if (res.verified) {
+      if (reqId) {
+        try {
+          localStorage.setItem('neena_comm_verified_' + reqId, trxref);
+          localStorage.removeItem('neena_comm_failed_' + reqId);
+          localStorage.removeItem('neena_comm_popup_active_' + reqId);
+        } catch {}
+      }
+      try {
+        localStorage.setItem('neena_comm_same_tab_result', JSON.stringify({ reqId, trxref, verified: true, message: res.message || 'Payment verified with Paystack.', at: Date.now() }));
+      } catch {}
+      setState('verified', 'Payment verified! Updating your commission settlement…');
+      setTimeout(() => {
+        if (popupMode) { try { window.close(); } catch {} }
+        else location.replace(location.pathname + '#seller');
+      }, 1100);
+    } else {
+      const errMsg = res.message || 'Payment verification failed with Paystack.';
+      if (reqId) {
+        try {
+          localStorage.setItem('neena_comm_failed_' + reqId, errMsg);
+          localStorage.removeItem('neena_comm_popup_active_' + reqId);
+        } catch {}
+      }
+      try {
+        localStorage.setItem('neena_comm_same_tab_result', JSON.stringify({ reqId, trxref, verified: false, message: errMsg, at: Date.now() }));
+      } catch {}
+      setState('failed', errMsg);
+    }
+  }).catch(() => {
+    setState('failed', 'Could not reach the Paystack verification server.');
+  });
+  return true;
+}
+
+const isCommissionCallback = runCommissionCallbackOverlayIfNeeded();
+
 U.onAuthStateChanged(auth, async u => {
+  if (isCommissionCallback) return;
   const route = location.hash.toLowerCase();
   if (!u) {
     if (loginBusy || sLoginBusy) return;
@@ -6022,9 +6598,10 @@ function updateOnlineStatus(online, forceRefetch = false) {
   if (ov) ov.style.display = online ? 'none' : 'flex';
 
   if (online && (wasOffline || forceRefetch || !catalogSynced)) {
+    const curRoute = location.hash.toLowerCase();
     void loadStoreCatalog(true);
-    if (route === '#admin' && isAdmin) void loadAdminData();
-    if (route === '#seller' && activeSeller) void loadSellerData(activeSeller);
+    if (curRoute === '#admin' && isAdmin) void loadAdminData();
+    if (curRoute === '#seller' && activeSeller) void loadSellerData(activeSeller);
   } else if (!online) {
     clearCatalogRetry();
   }
