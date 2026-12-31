@@ -75564,7 +75564,9 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 	const [verifyingPay, setVerifyingPay] = import_react.useState(false);
 	const [payStatusText, setPayStatusText] = import_react.useState("");
 	const pollTimerRef = import_react.useRef(null);
+	const payWindowRef = import_react.useRef(null);
 	const paymentPanelRef = import_react.useRef(null);
+	const autoFinalizingRef = import_react.useRef(null);
 	const clearPoll = import_react.useCallback(() => {
 		if (pollTimerRef.current !== null) {
 			window.clearInterval(pollTimerRef.current);
@@ -75710,6 +75712,9 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 		settings.pickupLocation
 	]);
 	const finalizeVerifiedPrepaidOrder = import_react.useCallback(async (paymentId, trxref) => {
+		const runKey = `${paymentId}:${trxref}`;
+		if (autoFinalizingRef.current === runKey) return;
+		autoFinalizingRef.current = runKey;
 		clearPoll();
 		setVerifyingPay(true);
 		setError("");
@@ -75751,6 +75756,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 			localStorage.removeItem("neena_order_verify_popup");
 			localStorage.removeItem(`neena_order_returned_ref_${paymentId}`);
 			localStorage.removeItem(`neena_order_verified_${paymentId}`);
+			localStorage.removeItem(`neena_order_failed_${paymentId}`);
 			localStorage.removeItem(`neena_order_popup_active_${paymentId}`);
 			onClearCart();
 			setVerifyPopupOpen(false);
@@ -75765,6 +75771,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 			setTown("");
 			setAddress("");
 		} catch (err) {
+			autoFinalizingRef.current = null;
 			setError(err instanceof Error ? err.message : "Payment verified, but order confirmation failed. Keep your Payment ID number and contact support.");
 		} finally {
 			setVerifyingPay(false);
@@ -75775,29 +75782,62 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 		onClearCart
 	]);
 	import_react.useEffect(() => {
-		if (!open) return;
+		if (!open || placedOrderId) return;
 		try {
+			const sameTabRaw = localStorage.getItem("neena_order_same_tab_result");
+			if (sameTabRaw) {
+				const parsed = JSON.parse(sameTabRaw);
+				localStorage.removeItem("neena_order_same_tab_result");
+				const isFresh = !parsed?.at || Date.now() - parsed.at <= 18e5;
+				if (isFresh && parsed?.verified && parsed?.trxref) {
+					const paymentDocId = parsed.reqId || pendingPaymentId || parsed.trxref;
+					finalizeVerifiedPrepaidOrder(paymentDocId, parsed.trxref);
+					return;
+				}
+				if (isFresh && parsed?.verified === false) {
+					if (parsed.reqId) setPendingPaymentId((prev) => prev || parsed.reqId || null);
+					setError(parsed.message || "Payment verification failed with Paystack.");
+					return;
+				}
+			}
+			if (pendingPaymentId) {
+				const alreadyVerifiedRef = localStorage.getItem(`neena_order_verified_${pendingPaymentId}`);
+				if (alreadyVerifiedRef) {
+					localStorage.removeItem(`neena_order_verified_${pendingPaymentId}`);
+					finalizeVerifiedPrepaidOrder(pendingPaymentId, alreadyVerifiedRef);
+					return;
+				}
+			}
 			const popupRaw = localStorage.getItem("neena_order_verify_popup");
 			if (popupRaw) {
 				const parsed = JSON.parse(popupRaw);
+				localStorage.removeItem("neena_order_verify_popup");
 				if (parsed?.reqId) setPendingPaymentId((prev) => prev || parsed.reqId || null);
-				setVerifyPopupOpen(true);
-				return;
-			}
-			const raw = localStorage.getItem("neena_order_same_tab_result");
-			if (!raw) return;
-			const parsed = JSON.parse(raw);
-			if (parsed?.reqId && parsed?.trxref) {
-				localStorage.setItem(`neena_order_returned_ref_${parsed.reqId}`, parsed.trxref);
-				setPendingPaymentId((prev) => prev || parsed.reqId || null);
-				setVerifyPopupOpen(true);
-				localStorage.removeItem("neena_order_same_tab_result");
-			} else if (parsed?.message) {
-				setError(parsed.message);
-				localStorage.removeItem("neena_order_same_tab_result");
+				if (parsed?.trxref) {
+					const verifyUrl = normalizePaystackVerifyUrl(settings.paystackVerifyUrl);
+					setVerifyingPay(true);
+					verifyPaystackReference(parsed.trxref, verifyUrl).then(async (res) => {
+						if (res.verified) {
+							const paymentDocId = parsed.reqId || pendingPaymentId || parsed.trxref;
+							await finalizeVerifiedPrepaidOrder(paymentDocId, parsed.trxref);
+						} else {
+							setError(res.message || "Payment could not be verified with Paystack yet.");
+							setVerifyingPay(false);
+						}
+					}).catch((err) => {
+						setError(err instanceof Error ? err.message : "Network error verifying payment.");
+						setVerifyingPay(false);
+					});
+				}
 			}
 		} catch {}
-	}, [open]);
+	}, [
+		open,
+		placedOrderId,
+		pendingPaymentId,
+		settings.paystackVerifyUrl,
+		finalizeVerifiedPrepaidOrder
+	]);
 	if (!open) return null;
 	const handleClose = () => {
 		if (placedOrderId) {
@@ -75900,31 +75940,57 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 				}));
 				const verifyUrl = normalizePaystackVerifyUrl(settings.paystackVerifyUrl);
 				localStorage.setItem("neena_paystack_verify_url", verifyUrl);
-				const callbackUrl = window.location.protocol.startsWith("http") ? `${window.location.origin}${window.location.pathname}?order_callback=1&same_tab=1&reqId=${encodeURIComponent(paymentId)}` : `https://paystack.com`;
-				const checkoutUrl = buildPaystackCommissionUrl({
+				const isHttp = window.location.protocol.startsWith("http");
+				const popupCallbackUrl = isHttp ? `${window.location.origin}${window.location.pathname}?order_callback=1&reqId=${encodeURIComponent(paymentId)}` : `https://paystack.com`;
+				const sameTabCallbackUrl = isHttp ? `${window.location.origin}${window.location.pathname}?order_callback=1&same_tab=1&reqId=${encodeURIComponent(paymentId)}` : `https://paystack.com`;
+				const commonPayParams = {
 					slug,
 					email: customer?.authEmail && customer.authEmail.includes("@") && !customer.authEmail.endsWith("@customer.neena.shop") ? customer.authEmail : settings.supportEmail || "orders@neena.shop",
 					name: (customer?.name || name).trim(),
 					phone: cleanPhone,
-					amountGhs: total,
-					callbackUrl
+					amountGhs: total
+				};
+				const popupCheckoutUrl = buildPaystackCommissionUrl({
+					...commonPayParams,
+					callbackUrl: popupCallbackUrl
+				});
+				const sameTabCheckoutUrl = buildPaystackCommissionUrl({
+					...commonPayParams,
+					callbackUrl: sameTabCallbackUrl
 				});
 				setPendingPaymentId(paymentId);
-				setPendingCheckoutUrl(checkoutUrl);
-				setPayStatusText("Save your Payment ID number below, then tap Pay on Paystack. After paying, you will be redirected back here to verify with your Payment ID number.");
-				window.setTimeout(() => {
-					paymentPanelRef.current?.scrollIntoView({
-						behavior: "smooth",
-						block: "center"
-					});
-				}, 80);
+				setPendingCheckoutUrl(sameTabCheckoutUrl);
+				setPayStatusText("Complete payment on Paystack. Once payment succeeds, you will be redirected back and verified automatically.");
 				clearPoll();
 				pollTimerRef.current = window.setInterval(() => {
-					const returnedRef = localStorage.getItem(`neena_order_returned_ref_${paymentId}`);
-					const popupTrigger = localStorage.getItem("neena_order_verify_popup");
-					if (returnedRef || popupTrigger) {
+					const verifiedRef = localStorage.getItem(`neena_order_verified_${paymentId}`);
+					if (verifiedRef) {
 						clearPoll();
-						setVerifyPopupOpen(true);
+						try {
+							if (payWindowRef.current && !payWindowRef.current.closed) payWindowRef.current.close();
+						} catch {}
+						payWindowRef.current = null;
+						finalizeVerifiedPrepaidOrder(paymentId, verifiedRef);
+						return;
+					}
+					const returnedRef = localStorage.getItem(`neena_order_returned_ref_${paymentId}`);
+					if (returnedRef) {
+						clearPoll();
+						try {
+							if (payWindowRef.current && !payWindowRef.current.closed) payWindowRef.current.close();
+						} catch {}
+						payWindowRef.current = null;
+						setVerifyingPay(true);
+						verifyPaystackReference(returnedRef, verifyUrl).then(async (res) => {
+							if (res.verified) await finalizeVerifiedPrepaidOrder(paymentId, returnedRef);
+							else {
+								setError(res.message || "Payment could not be verified with Paystack.");
+								setVerifyingPay(false);
+							}
+						}).catch((err) => {
+							setError(err instanceof Error ? err.message : "Network error verifying payment.");
+							setVerifyingPay(false);
+						});
 						return;
 					}
 					const failedRaw = localStorage.getItem(`neena_order_failed_${paymentId}`);
@@ -75939,7 +76005,37 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 						localStorage.removeItem(`neena_order_failed_${paymentId}`);
 						setPayStatusText("");
 					}
-				}, 1200);
+				}, 700);
+				const inIframe = (() => {
+					try {
+						return window.self !== window.top;
+					} catch {
+						return true;
+					}
+				})();
+				if (isHttp && !inIframe) {
+					window.location.href = sameTabCheckoutUrl;
+					return;
+				}
+				if (isHttp) {
+					localStorage.setItem(`neena_order_popup_active_${paymentId}`, "1");
+					const width = 560;
+					const height = 700;
+					const left = Math.max(0, Math.round(window.screen.width / 2 - width / 2));
+					const top = Math.max(0, Math.round(window.screen.height / 2 - height / 2));
+					const payWin = window.open(popupCheckoutUrl, "neenaPaystackOrder", `width=${width},height=${height},top=${top},left=${left},resizable=yes,scrollbars=yes`);
+					if (payWin && !payWin.closed) payWindowRef.current = payWin;
+					else {
+						localStorage.removeItem(`neena_order_popup_active_${paymentId}`);
+						window.location.href = sameTabCheckoutUrl;
+						return;
+					}
+				} else window.setTimeout(() => {
+					paymentPanelRef.current?.scrollIntoView({
+						behavior: "smooth",
+						block: "center"
+					});
+				}, 80);
 			} catch (err) {
 				setError(err instanceof Error ? err.message : "Could not start Paystack payment.");
 			} finally {
@@ -75999,7 +76095,19 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsx("div", {
 					className: "flex-1 overflow-y-auto px-6 py-5",
-					children: placedOrderId ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					children: verifyingPay && !placedOrderId && !verifyPopupOpen ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "py-20 text-center space-y-4",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-teal-50 text-teal-700 border border-teal-200",
+							children: /* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: "h-7 w-7 animate-spin" })
+						}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", {
+							className: "text-lg font-bold text-slate-900",
+							children: "Verifying payment…"
+						}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+							className: "mt-1.5 text-sm text-slate-600 max-w-xs mx-auto",
+							children: "Please wait a moment while we confirm your order automatically."
+						})] })]
+					}) : placedOrderId ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 						className: "py-6 text-center space-y-5",
 						children: [
 							/* @__PURE__ */ import_jsx_runtime.jsx("div", {
@@ -76325,7 +76433,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 										className: "flex items-start justify-between gap-2",
 										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 											className: "flex items-start gap-2 text-xs font-semibold text-teal-950",
-											children: [/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "h-4 w-4 shrink-0 mt-0.5 text-teal-700" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: payStatusText || "Pay on Paystack, then verify with your Payment ID number" })]
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "h-4 w-4 shrink-0 mt-0.5 text-teal-700" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: payStatusText || "Complete payment on Paystack — your order will verify automatically when redirected back." })]
 										}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 											type: "button",
 											onClick: () => {
@@ -76346,7 +76454,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 										children: [
 											/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 												className: "text-[11px] font-medium text-slate-500",
-												children: "Your Payment ID number"
+												children: "Payment ID reference"
 											}),
 											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 												className: "mt-1 flex items-center justify-between gap-2",
@@ -76368,7 +76476,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 											}),
 											/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 												className: "mt-1 text-[11px] text-slate-600",
-												children: "Keep this Payment ID number to verify payment when redirected back here."
+												children: "Automatic verification starts as soon as Paystack redirects back here."
 											})
 										]
 									}),
@@ -76383,14 +76491,14 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 											className: "inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-teal-700 px-4 text-xs font-semibold text-white hover:bg-teal-800 cursor-pointer",
 											children: [
 												/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "h-4 w-4" }),
-												"Proceed to Paystack checkout · ",
+												"Open Paystack checkout · ",
 												formatMoney(total)
 											]
 										}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 											type: "button",
 											onClick: () => setVerifyPopupOpen(true),
 											className: "inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer",
-											children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "h-3.5 w-3.5 text-teal-700" }), "Verify with Payment ID number"]
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "h-3.5 w-3.5 text-teal-700" }), "Manual verification fallback"]
 										})]
 									})
 								]
@@ -80834,13 +80942,13 @@ function PaymentCallbackOverlay({ mode }) {
 	const isOrder = mode === "order";
 	const isDebt = mode === "debt";
 	const [status, setStatus] = import_react.useState("verifying");
-	const [message, setMessage] = import_react.useState(isOrder ? "Returning to your shopping bag to verify payment…" : isDebt ? "Verifying your Paystack debt settlement…" : "Verifying your Paystack commission payment…");
+	const [message, setMessage] = import_react.useState(isOrder ? "Verifying your Paystack payment…" : isDebt ? "Verifying your Paystack debt settlement…" : "Verifying your Paystack commission payment…");
 	const [refCode, setRefCode] = import_react.useState("");
 	const [isPopup, setIsPopup] = import_react.useState(false);
 	import_react.useEffect(() => {
 		const params = new URLSearchParams(window.location.search);
 		const reqId = (params.get("reqId") || "").trim();
-		const trxref = (params.get("trxref") || params.get("reference") || "").trim();
+		const trxref = (params.get("trxref") || params.get("reference") || params.get("transaction_id") || "").trim();
 		const sameTab = params.get("same_tab") === "1";
 		const prefix = isOrder ? "neena_order" : isDebt ? "neena_debt" : "neena_comm";
 		const returnHash = isOrder ? "#bag" : "#seller";
@@ -80848,40 +80956,15 @@ function PaymentCallbackOverlay({ mode }) {
 		const popupMode = !sameTab && popupActive;
 		setIsPopup(popupMode);
 		setRefCode(trxref);
-		if (isOrder) {
-			let cancelled = false;
-			(async () => {
-				if (reqId && trxref) {
-					localStorage.setItem(`neena_order_returned_ref_${reqId}`, trxref);
-					await updateOrderPayment(reqId, {
-						paystackRef: trxref,
-						verificationMessage: "Returned from Paystack — enter Payment ID to verify"
-					}).catch(() => {});
-				}
-				localStorage.setItem("neena_order_verify_popup", JSON.stringify({
-					reqId,
-					trxref,
-					at: Date.now()
-				}));
-				localStorage.removeItem(`neena_order_popup_active_${reqId}`);
-				if (cancelled) return;
-				setStatus("verified");
-				setMessage("Payment received! Redirecting you back to your shopping bag to verify with your Payment ID number…");
-				window.setTimeout(() => {
-					if (cancelled) return;
-					if (popupMode) try {
-						window.close();
-					} catch {}
-					window.location.replace(`${window.location.pathname}#bag`);
-				}, 700);
-			})();
-			return () => {
-				cancelled = true;
-			};
-		}
 		if (!trxref) {
 			setStatus("failed");
 			setMessage("No Paystack transaction reference was returned.");
+			if (isOrder) localStorage.setItem("neena_order_same_tab_result", JSON.stringify({
+				reqId,
+				verified: false,
+				message: "No Paystack transaction reference was returned.",
+				at: Date.now()
+			}));
 			return;
 		}
 		let cancelled = false;
@@ -80893,8 +80976,19 @@ function PaymentCallbackOverlay({ mode }) {
 				if (res.verified) {
 					if (reqId) {
 						localStorage.setItem(`${prefix}_verified_${reqId}`, trxref);
+						if (isOrder) localStorage.setItem(`neena_order_returned_ref_${reqId}`, trxref);
 						localStorage.removeItem(`${prefix}_failed_${reqId}`);
 						localStorage.removeItem(`${prefix}_popup_active_${reqId}`);
+					}
+					if (isOrder) {
+						localStorage.removeItem("neena_order_verify_popup");
+						if (reqId) await updateOrderPayment(reqId, {
+							paystackRef: trxref,
+							status: "verified",
+							verified: true,
+							verifiedAt: (/* @__PURE__ */ new Date()).toISOString(),
+							verificationMessage: "Payment verified with Paystack"
+						}).catch(() => {});
 					}
 					localStorage.setItem(`${prefix}_same_tab_result`, JSON.stringify({
 						reqId,
@@ -80904,14 +80998,18 @@ function PaymentCallbackOverlay({ mode }) {
 						at: Date.now()
 					}));
 					setStatus("verified");
-					setMessage(isDebt ? "Payment verified! Settling your seller debt…" : "Payment verified! Updating your commission settlement…");
+					setMessage(isOrder ? "Payment verified! Redirecting you back to confirm your order…" : isDebt ? "Payment verified! Settling your seller debt…" : "Payment verified! Updating your commission settlement…");
 					window.setTimeout(() => {
 						if (cancelled) return;
-						if (popupMode) try {
-							window.close();
-						} catch {}
-						else window.location.replace(`${window.location.pathname}${returnHash}`);
-					}, 1100);
+						if (popupMode) {
+							try {
+								window.close();
+							} catch {}
+							window.setTimeout(() => {
+								if (!cancelled && !window.closed) window.location.replace(`${window.location.pathname}${returnHash}`);
+							}, 400);
+						} else window.location.replace(`${window.location.pathname}${returnHash}`);
+					}, 600);
 				} else {
 					const errMsg = res.message || "Payment verification failed with Paystack.";
 					if (reqId) {
@@ -80941,6 +81039,13 @@ function PaymentCallbackOverlay({ mode }) {
 					}));
 					localStorage.removeItem(`${prefix}_popup_active_${reqId}`);
 				}
+				if (isOrder) localStorage.setItem("neena_order_same_tab_result", JSON.stringify({
+					reqId,
+					trxref,
+					verified: false,
+					message: errMsg,
+					at: Date.now()
+				}));
 				setStatus("failed");
 				setMessage(errMsg);
 			}
@@ -80966,7 +81071,7 @@ function PaymentCallbackOverlay({ mode }) {
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsx("h2", {
 					className: "text-xl font-bold tracking-tight",
-					children: status === "verified" ? isOrder ? "Returning to Shopping Bag" : "Payment Verified" : status === "failed" ? "Verification Issue" : "Processing Payment…"
+					children: status === "verified" ? "Payment Verified" : status === "failed" ? "Verification Issue" : "Processing Payment…"
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 					className: "text-sm text-slate-300 leading-relaxed",
@@ -82916,7 +83021,7 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
     flex-shrink: 0;
   }
 
-  .grow {
+  .flex-grow, .grow {
     flex-grow: 1;
   }
 
@@ -85097,10 +85202,6 @@ import_client.createRoot(document.getElementById("root")).render(/* @__PURE__ */
 
   .filter {
     filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
-  }
-
-  .filter\! {
-    filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, ) !important;
   }
 
   .backdrop-blur-\[1px\] {
