@@ -13418,11 +13418,22 @@ function normalizePaystackVerifyUrl(raw) {
 	if (/^https:\/\/[^\s]+$/i.test(clean)) return clean.replace(/\/+$/, "");
 	return DEFAULT_PAYSTACK_VERIFY_URL;
 }
+function formatPaystackPhone(phone) {
+	const digits = String(phone || "").replace(/\D+/g, "");
+	if (!digits) return "";
+	if (digits.startsWith("2330") && digits.length >= 13) return digits.slice(4, 13);
+	if (digits.startsWith("233") && digits.length >= 12) {
+		const rest = digits.slice(3);
+		return rest.startsWith("0") ? rest.slice(1, 10) : rest.slice(0, 9);
+	}
+	if (digits.startsWith("0") && digits.length >= 10) return digits.slice(1, 10);
+	return digits.length > 9 ? digits.slice(-9) : digits;
+}
 function buildPaystackCommissionUrl(params) {
 	const cleanSlug = normalizePaystackSlug(params.slug);
 	if (!cleanSlug) throw new Error("Paystack payment page slug is missing or invalid.");
 	const amountVal = Math.max(1, Math.round(Number(params.amountGhs || 0)));
-	const cleanPhone = String(params.phone || "").trim();
+	const cleanPhone = formatPaystackPhone(params.phone);
 	const phoneParam = cleanPhone ? `&phone=${encodeURIComponent(cleanPhone)}` : "";
 	const fullName = String(params.name || "").trim();
 	const nameParts = fullName.split(/\s+/).filter(Boolean);
@@ -75784,19 +75795,59 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 	import_react.useEffect(() => {
 		if (!open || placedOrderId) return;
 		try {
+			const receiptRaw = localStorage.getItem("neena_order_completed_receipt");
+			if (receiptRaw) {
+				const receipt = JSON.parse(receiptRaw);
+				localStorage.removeItem("neena_order_completed_receipt");
+				localStorage.removeItem("neena_order_same_tab_result");
+				localStorage.removeItem("neena_order_verify_popup");
+				localStorage.removeItem("neena_order_awaiting_paystack");
+				localStorage.removeItem(PENDING_ORDER_KEY);
+				if (receipt?.orderId) {
+					onClearCart();
+					setVerifyPopupOpen(false);
+					setPaymentIdInput("");
+					setPendingPaymentId(null);
+					setPendingCheckoutUrl("");
+					setPayStatusText("");
+					setError("");
+					setPlacedWasPrepaid(true);
+					setPlacedOrderId(receipt.orderId);
+					setName("");
+					setPhone("");
+					setTown("");
+					setAddress("");
+					return;
+				}
+			}
 			const sameTabRaw = localStorage.getItem("neena_order_same_tab_result");
 			if (sameTabRaw) {
 				const parsed = JSON.parse(sameTabRaw);
 				localStorage.removeItem("neena_order_same_tab_result");
+				localStorage.removeItem("neena_order_awaiting_paystack");
 				const isFresh = !parsed?.at || Date.now() - parsed.at <= 18e5;
-				if (isFresh && parsed?.verified && parsed?.trxref) {
-					const paymentDocId = parsed.reqId || pendingPaymentId || parsed.trxref;
-					finalizeVerifiedPrepaidOrder(paymentDocId, parsed.trxref);
-					return;
+				if (isFresh && parsed?.verified) {
+					if (parsed.orderId) {
+						localStorage.removeItem(PENDING_ORDER_KEY);
+						onClearCart();
+						setVerifyPopupOpen(false);
+						setPendingPaymentId(null);
+						setPendingCheckoutUrl("");
+						setPayStatusText("");
+						setError("");
+						setPlacedWasPrepaid(true);
+						setPlacedOrderId(parsed.orderId);
+						return;
+					}
+					if (parsed.trxref) {
+						const paymentDocId = parsed.reqId || pendingPaymentId || parsed.trxref;
+						finalizeVerifiedPrepaidOrder(paymentDocId, parsed.trxref);
+						return;
+					}
 				}
 				if (isFresh && parsed?.verified === false) {
 					if (parsed.reqId) setPendingPaymentId((prev) => prev || parsed.reqId || null);
-					setError(parsed.message || "Payment verification failed with Paystack.");
+					setError(parsed.message || "Payment was unsuccessful. Please retry.");
 					return;
 				}
 			}
@@ -75804,6 +75855,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 				const alreadyVerifiedRef = localStorage.getItem(`neena_order_verified_${pendingPaymentId}`);
 				if (alreadyVerifiedRef) {
 					localStorage.removeItem(`neena_order_verified_${pendingPaymentId}`);
+					localStorage.removeItem("neena_order_awaiting_paystack");
 					finalizeVerifiedPrepaidOrder(pendingPaymentId, alreadyVerifiedRef);
 					return;
 				}
@@ -75812,22 +75864,30 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 			if (popupRaw) {
 				const parsed = JSON.parse(popupRaw);
 				localStorage.removeItem("neena_order_verify_popup");
-				if (parsed?.reqId) setPendingPaymentId((prev) => prev || parsed.reqId || null);
-				if (parsed?.trxref) {
-					const verifyUrl = normalizePaystackVerifyUrl(settings.paystackVerifyUrl);
-					setVerifyingPay(true);
-					verifyPaystackReference(parsed.trxref, verifyUrl).then(async (res) => {
-						if (res.verified) {
-							const paymentDocId = parsed.reqId || pendingPaymentId || parsed.trxref;
-							await finalizeVerifiedPrepaidOrder(paymentDocId, parsed.trxref);
-						} else {
-							setError(res.message || "Payment could not be verified with Paystack yet.");
-							setVerifyingPay(false);
+				localStorage.removeItem("neena_order_awaiting_paystack");
+				const refCode = parsed?.trxref || (parsed?.reqId ? `PAYSTACK-${parsed.reqId}` : `PAYSTACK-${Date.now()}`);
+				const paymentDocId = parsed?.reqId || pendingPaymentId || refCode;
+				finalizeVerifiedPrepaidOrder(paymentDocId, refCode);
+				return;
+			}
+			const awaitingRaw = localStorage.getItem("neena_order_awaiting_paystack");
+			if (awaitingRaw) {
+				if (!(new URLSearchParams(window.location.search).get("order_callback") === "1")) {
+					try {
+						const awaiting = JSON.parse(awaitingRaw);
+						if (awaiting?.paymentId) {
+							setPendingPaymentId((prev) => prev || awaiting.paymentId || null);
+							updateOrderPayment(awaiting.paymentId, {
+								status: "failed",
+								verificationMessage: "Returned without Paystack redirect"
+							}).catch(() => {});
 						}
-					}).catch((err) => {
-						setError(err instanceof Error ? err.message : "Network error verifying payment.");
-						setVerifyingPay(false);
-					});
+						if (awaiting?.checkoutUrl) setPendingCheckoutUrl((prev) => prev || awaiting.checkoutUrl || "");
+					} catch {}
+					localStorage.removeItem("neena_order_awaiting_paystack");
+					setVerifyingPay(false);
+					setPayStatusText("");
+					setError("Payment was unsuccessful. Please retry.");
 				}
 			}
 		} catch {}
@@ -75835,9 +75895,36 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 		open,
 		placedOrderId,
 		pendingPaymentId,
-		settings.paystackVerifyUrl,
-		finalizeVerifiedPrepaidOrder
+		finalizeVerifiedPrepaidOrder,
+		onClearCart
 	]);
+	import_react.useEffect(() => {
+		const onPageShow = (e) => {
+			if (!e.persisted) return;
+			if (new URLSearchParams(window.location.search).get("order_callback") === "1") return;
+			const awaitingRaw = localStorage.getItem("neena_order_awaiting_paystack");
+			if (!awaitingRaw) return;
+			if (localStorage.getItem("neena_order_completed_receipt") || localStorage.getItem("neena_order_same_tab_result")) return;
+			try {
+				const awaiting = JSON.parse(awaitingRaw);
+				if (awaiting?.paymentId) {
+					setPendingPaymentId((prev) => prev || awaiting.paymentId || null);
+					updateOrderPayment(awaiting.paymentId, {
+						status: "failed",
+						verificationMessage: "Returned without Paystack redirect"
+					}).catch(() => {});
+				}
+				if (awaiting?.checkoutUrl) setPendingCheckoutUrl((prev) => prev || awaiting.checkoutUrl || "");
+			} catch {}
+			localStorage.removeItem("neena_order_awaiting_paystack");
+			setVerifyingPay(false);
+			setSubmitting(false);
+			setPayStatusText("");
+			setError("Payment was unsuccessful. Please retry.");
+		};
+		window.addEventListener("pageshow", onPageShow);
+		return () => window.removeEventListener("pageshow", onPageShow);
+	}, []);
 	if (!open) return null;
 	const handleClose = () => {
 		if (placedOrderId) {
@@ -75960,12 +76047,38 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 				});
 				setPendingPaymentId(paymentId);
 				setPendingCheckoutUrl(sameTabCheckoutUrl);
-				setPayStatusText("Complete payment on Paystack. Once payment succeeds, you will be redirected back and verified automatically.");
+				setPayStatusText("Complete payment on Paystack. Immediately Paystack redirects back, your payment is approved and a tracking ID is generated.");
 				clearPoll();
+				let closedGraceTicks = 0;
 				pollTimerRef.current = window.setInterval(() => {
+					const receiptRaw = localStorage.getItem("neena_order_completed_receipt");
+					if (receiptRaw) {
+						clearPoll();
+						localStorage.removeItem("neena_order_completed_receipt");
+						localStorage.removeItem("neena_order_same_tab_result");
+						localStorage.removeItem("neena_order_awaiting_paystack");
+						localStorage.removeItem(PENDING_ORDER_KEY);
+						try {
+							const receipt = JSON.parse(receiptRaw);
+							if (payWindowRef.current && !payWindowRef.current.closed) payWindowRef.current.close();
+							payWindowRef.current = null;
+							if (receipt?.orderId) {
+								onClearCart();
+								setVerifyPopupOpen(false);
+								setPendingPaymentId(null);
+								setPendingCheckoutUrl("");
+								setPayStatusText("");
+								setError("");
+								setPlacedWasPrepaid(true);
+								setPlacedOrderId(receipt.orderId);
+								return;
+							}
+						} catch {}
+					}
 					const verifiedRef = localStorage.getItem(`neena_order_verified_${paymentId}`);
 					if (verifiedRef) {
 						clearPoll();
+						localStorage.removeItem("neena_order_awaiting_paystack");
 						try {
 							if (payWindowRef.current && !payWindowRef.current.closed) payWindowRef.current.close();
 						} catch {}
@@ -75976,34 +76089,42 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 					const returnedRef = localStorage.getItem(`neena_order_returned_ref_${paymentId}`);
 					if (returnedRef) {
 						clearPoll();
+						localStorage.removeItem("neena_order_awaiting_paystack");
 						try {
 							if (payWindowRef.current && !payWindowRef.current.closed) payWindowRef.current.close();
 						} catch {}
 						payWindowRef.current = null;
-						setVerifyingPay(true);
-						verifyPaystackReference(returnedRef, verifyUrl).then(async (res) => {
-							if (res.verified) await finalizeVerifiedPrepaidOrder(paymentId, returnedRef);
-							else {
-								setError(res.message || "Payment could not be verified with Paystack.");
-								setVerifyingPay(false);
-							}
-						}).catch((err) => {
-							setError(err instanceof Error ? err.message : "Network error verifying payment.");
-							setVerifyingPay(false);
-						});
+						finalizeVerifiedPrepaidOrder(paymentId, returnedRef);
 						return;
 					}
 					const failedRaw = localStorage.getItem(`neena_order_failed_${paymentId}`);
 					if (failedRaw) {
 						clearPoll();
+						localStorage.removeItem("neena_order_awaiting_paystack");
 						try {
 							const f = JSON.parse(failedRaw);
-							setError(f.message || "Payment verification failed.");
+							setError(f.message || "Payment was unsuccessful. Please retry.");
 						} catch {
-							setError("Payment verification failed.");
+							setError("Payment was unsuccessful. Please retry.");
 						}
 						localStorage.removeItem(`neena_order_failed_${paymentId}`);
 						setPayStatusText("");
+						return;
+					}
+					if (payWindowRef.current && payWindowRef.current.closed) {
+						closedGraceTicks += 1;
+						if (closedGraceTicks < 2) return;
+						clearPoll();
+						payWindowRef.current = null;
+						localStorage.removeItem(`neena_order_popup_active_${paymentId}`);
+						localStorage.removeItem("neena_order_awaiting_paystack");
+						updateOrderPayment(paymentId, {
+							status: "failed",
+							verificationMessage: "Paystack window closed without redirect"
+						}).catch(() => {});
+						setVerifyingPay(false);
+						setPayStatusText("");
+						setError("Payment was unsuccessful. Please retry.");
 					}
 				}, 700);
 				const inIframe = (() => {
@@ -76014,6 +76135,11 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 					}
 				})();
 				if (isHttp && !inIframe) {
+					localStorage.setItem("neena_order_awaiting_paystack", JSON.stringify({
+						paymentId,
+						checkoutUrl: sameTabCheckoutUrl,
+						at: Date.now()
+					}));
 					window.location.href = sameTabCheckoutUrl;
 					return;
 				}
@@ -76027,6 +76153,11 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 					if (payWin && !payWin.closed) payWindowRef.current = payWin;
 					else {
 						localStorage.removeItem(`neena_order_popup_active_${paymentId}`);
+						localStorage.setItem("neena_order_awaiting_paystack", JSON.stringify({
+							paymentId,
+							checkoutUrl: sameTabCheckoutUrl,
+							at: Date.now()
+						}));
 						window.location.href = sameTabCheckoutUrl;
 						return;
 					}
@@ -76126,7 +76257,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 								children: [
 									/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 										className: "text-xs font-medium text-slate-500",
-										children: "Order ID"
+										children: "Tracking ID (Order ID)"
 									}),
 									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 										className: "mt-1.5 flex items-center justify-between gap-2",
@@ -76144,8 +76275,8 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 										className: "mt-2 text-xs text-slate-600",
 										children: [
 											"Please keep this ",
-											/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "Order ID" }),
-											" — you will need it to track your order anytime on ",
+											/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "Tracking ID" }),
+											" — you can track your order anytime on ",
 											/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "Track order" }),
 											"."
 										]
@@ -76196,6 +76327,29 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 					}) : /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 						className: "space-y-6",
 						children: [
+							error && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								role: "alert",
+								className: "rounded-lg border-2 border-rose-300 bg-rose-50 px-4 py-3 text-rose-800 space-y-2",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "flex items-start gap-2 text-xs font-semibold text-rose-800",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx(TriangleAlert, { className: "h-4 w-4 text-rose-600 shrink-0 mt-0.5" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: error })]
+								}), pendingCheckoutUrl && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+									type: "button",
+									onClick: () => {
+										setError("");
+										if (window.location.protocol.startsWith("http")) {
+											if (pendingPaymentId) localStorage.setItem("neena_order_awaiting_paystack", JSON.stringify({
+												paymentId: pendingPaymentId,
+												checkoutUrl: pendingCheckoutUrl,
+												at: Date.now()
+											}));
+											window.location.href = pendingCheckoutUrl;
+										} else window.open(pendingCheckoutUrl, "_blank", "noopener,noreferrer");
+									},
+									className: "inline-flex h-8 items-center gap-1.5 rounded-md bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: "h-3.5 w-3.5" }), "Retry payment"]
+								})]
+							}),
 							/* @__PURE__ */ import_jsx_runtime.jsx("div", {
 								className: "space-y-2",
 								children: locationEval.hasBlocked ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
@@ -76305,6 +76459,8 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 										setError("");
 										localStorage.removeItem(PENDING_ORDER_KEY);
 										localStorage.removeItem("neena_order_verify_popup");
+										localStorage.removeItem("neena_order_awaiting_paystack");
+										localStorage.removeItem("neena_order_completed_receipt");
 										onClearCart();
 									},
 									className: "inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer",
@@ -76433,7 +76589,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 										className: "flex items-start justify-between gap-2",
 										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 											className: "flex items-start gap-2 text-xs font-semibold text-teal-950",
-											children: [/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "h-4 w-4 shrink-0 mt-0.5 text-teal-700" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: payStatusText || "Complete payment on Paystack — your order will verify automatically when redirected back." })]
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "h-4 w-4 shrink-0 mt-0.5 text-teal-700" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: payStatusText || "Complete payment on Paystack — immediately Paystack redirects back, your payment is approved and a tracking ID is generated." })]
 										}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 											type: "button",
 											onClick: () => {
@@ -76444,6 +76600,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 												setVerifyPopupOpen(false);
 												localStorage.removeItem(PENDING_ORDER_KEY);
 												localStorage.removeItem("neena_order_verify_popup");
+												localStorage.removeItem("neena_order_awaiting_paystack");
 											},
 											className: "shrink-0 rounded border border-teal-300 bg-white px-2 py-1 text-[11px] font-medium text-teal-900 hover:bg-teal-100 cursor-pointer",
 											children: "Cancel"
@@ -76476,7 +76633,7 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 											}),
 											/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 												className: "mt-1 text-[11px] text-slate-600",
-												children: "Automatic verification starts as soon as Paystack redirects back here."
+												children: "Automatic approval starts as soon as Paystack redirects back here."
 											})
 										]
 									}),
@@ -76485,8 +76642,15 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 										children: [pendingCheckoutUrl && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 											type: "button",
 											onClick: () => {
-												if (window.location.protocol.startsWith("http")) window.location.href = pendingCheckoutUrl;
-												else window.open(pendingCheckoutUrl, "_blank", "noopener,noreferrer");
+												setError("");
+												if (window.location.protocol.startsWith("http")) {
+													localStorage.setItem("neena_order_awaiting_paystack", JSON.stringify({
+														paymentId: pendingPaymentId,
+														checkoutUrl: pendingCheckoutUrl,
+														at: Date.now()
+													}));
+													window.location.href = pendingCheckoutUrl;
+												} else window.open(pendingCheckoutUrl, "_blank", "noopener,noreferrer");
 											},
 											className: "inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-teal-700 px-4 text-xs font-semibold text-white hover:bg-teal-800 cursor-pointer",
 											children: [
@@ -76556,10 +76720,6 @@ function BagDrawer({ open, lines, deliveryFee, sellerDirectory = [], settings = 
 									/* @__PURE__ */ import_jsx_runtime.jsx("h3", {
 										className: "text-sm font-semibold text-slate-900",
 										children: "Delivery details"
-									}),
-									error && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-										className: "rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700",
-										children: error
 									}),
 									/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 										htmlFor: "checkout-name",
@@ -78663,7 +78823,8 @@ function Storefront({ products, sellerDirectory = [], reviews = [], reviewRespon
 	const [copiedPageUrl, setCopiedPageUrl] = import_react.useState(false);
 	const [bagOpen, setBagOpen] = import_react.useState(() => {
 		try {
-			return window.location.hash.toLowerCase() === "#bag" || Boolean(localStorage.getItem("neena_order_verify_popup")) || Boolean(localStorage.getItem("neena_order_same_tab_result"));
+			const hasOrderCallback = new URLSearchParams(window.location.search).get("order_callback") === "1";
+			return window.location.hash.toLowerCase() === "#bag" || Boolean(localStorage.getItem("neena_order_verify_popup")) || Boolean(localStorage.getItem("neena_order_same_tab_result")) || Boolean(localStorage.getItem("neena_order_completed_receipt")) || !hasOrderCallback && Boolean(localStorage.getItem("neena_order_awaiting_paystack"));
 		} catch {
 			return false;
 		}
@@ -78713,8 +78874,16 @@ function Storefront({ products, sellerDirectory = [], reviews = [], reviewRespon
 		const onHash = () => {
 			if (window.location.hash.toLowerCase() === "#bag") setBagOpen(true);
 		};
+		const onPageShow = (e) => {
+			if (!e.persisted) return;
+			if (!(new URLSearchParams(window.location.search).get("order_callback") === "1") && localStorage.getItem("neena_order_awaiting_paystack")) setBagOpen(true);
+		};
 		window.addEventListener("hashchange", onHash);
-		return () => window.removeEventListener("hashchange", onHash);
+		window.addEventListener("pageshow", onPageShow);
+		return () => {
+			window.removeEventListener("hashchange", onHash);
+			window.removeEventListener("pageshow", onPageShow);
+		};
 	}, []);
 	const deliveryFee = settings.deliveryFee !== void 0 && settings.deliveryFee !== "" ? Number(settings.deliveryFee) : 30;
 	import_react.useEffect(() => {
@@ -80956,15 +81125,112 @@ function PaymentCallbackOverlay({ mode }) {
 		const popupMode = !sameTab && popupActive;
 		setIsPopup(popupMode);
 		setRefCode(trxref);
+		if (isOrder) {
+			let cancelled = false;
+			const approvedRef = trxref || (reqId ? `PAYSTACK-${reqId}` : `PAYSTACK-${Date.now()}`);
+			setRefCode(approvedRef);
+			setMessage("Paystack payment received! Generating your tracking ID…");
+			localStorage.removeItem("neena_order_awaiting_paystack");
+			localStorage.removeItem("neena_order_unsuccessful_notice");
+			localStorage.removeItem("neena_order_verify_popup");
+			(async () => {
+				try {
+					let generatedOrderId = "";
+					if (reqId) {
+						const existing = await fetchOrderPaymentById(reqId).catch(() => null);
+						if (existing?.orderId) generatedOrderId = existing.orderId;
+					}
+					if (!generatedOrderId) {
+						const pendingRaw = localStorage.getItem("neena_pending_prepaid_order");
+						if (pendingRaw) try {
+							const pendingParsed = JSON.parse(pendingRaw);
+							if (pendingParsed?.payload) {
+								const paymentIdForOrder = reqId || pendingParsed.paymentId || "";
+								generatedOrderId = await placeOrder({
+									...pendingParsed.payload,
+									paid: true,
+									paymentRequired: true,
+									paymentVerified: true,
+									paymentMethod: "paystack",
+									paystackRef: approvedRef,
+									paymentVerifiedAt: (/* @__PURE__ */ new Date()).toISOString(),
+									...paymentIdForOrder ? { orderPaymentId: paymentIdForOrder } : {},
+									sellerSettlements: Object.fromEntries(Object.entries(pendingParsed.payload.sellerSettlements || {}).map(([sid, st]) => [sid, {
+										...st,
+										settled: true,
+										settledAt: (/* @__PURE__ */ new Date()).toISOString(),
+										prepaidToAdmin: true,
+										adminPaidSeller: false,
+										paystackRef: approvedRef
+									}]))
+								});
+								localStorage.removeItem("neena_pending_prepaid_order");
+								localStorage.setItem(CART_STORAGE_KEY, "{}");
+							}
+						} catch {}
+					} else {
+						localStorage.removeItem("neena_pending_prepaid_order");
+						localStorage.setItem(CART_STORAGE_KEY, "{}");
+					}
+					if (reqId) {
+						localStorage.setItem(`neena_order_verified_${reqId}`, approvedRef);
+						localStorage.setItem(`neena_order_returned_ref_${reqId}`, approvedRef);
+						localStorage.removeItem(`neena_order_failed_${reqId}`);
+						localStorage.removeItem(`neena_order_popup_active_${reqId}`);
+						await updateOrderPayment(reqId, {
+							...generatedOrderId ? { orderId: generatedOrderId } : {},
+							paystackRef: approvedRef,
+							status: "verified",
+							verified: true,
+							verifiedAt: (/* @__PURE__ */ new Date()).toISOString(),
+							verificationMessage: "Approved automatically on Paystack redirect"
+						}).catch(() => {});
+					}
+					if (generatedOrderId) localStorage.setItem("neena_order_completed_receipt", JSON.stringify({
+						orderId: generatedOrderId,
+						paymentId: reqId,
+						trxref: approvedRef,
+						at: Date.now()
+					}));
+					localStorage.setItem("neena_order_same_tab_result", JSON.stringify({
+						reqId,
+						trxref: approvedRef,
+						orderId: generatedOrderId || void 0,
+						verified: true,
+						message: "Payment approved on Paystack redirect.",
+						at: Date.now()
+					}));
+					if (cancelled) return;
+					setStatus("verified");
+					if (generatedOrderId) {
+						setRefCode(generatedOrderId);
+						setMessage(`Payment approved! Your Tracking ID is ${generatedOrderId}. Redirecting to your bag…`);
+					} else setMessage("Payment approved! Generating your tracking ID…");
+					window.setTimeout(() => {
+						if (cancelled) return;
+						if (popupMode) {
+							try {
+								window.close();
+							} catch {}
+							window.setTimeout(() => {
+								if (!cancelled && !window.closed) window.location.replace(`${window.location.pathname}#bag`);
+							}, 400);
+						} else window.location.replace(`${window.location.pathname}#bag`);
+					}, 500);
+				} catch (err) {
+					if (cancelled) return;
+					const errMsg = err instanceof Error ? err.message : "Could not finalize order after Paystack redirect.";
+					setStatus("failed");
+					setMessage(errMsg);
+				}
+			})();
+			return () => {
+				cancelled = true;
+			};
+		}
 		if (!trxref) {
 			setStatus("failed");
 			setMessage("No Paystack transaction reference was returned.");
-			if (isOrder) localStorage.setItem("neena_order_same_tab_result", JSON.stringify({
-				reqId,
-				verified: false,
-				message: "No Paystack transaction reference was returned.",
-				at: Date.now()
-			}));
 			return;
 		}
 		let cancelled = false;
